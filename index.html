@@ -1109,6 +1109,15 @@ dur(){if(this.buf)return this.buf.duration;const d=this.el.duration;return this.
 elRate(r){const n=performance.now(),go=()=>{this._rl=performance.now();try{this.el.playbackRate=r}catch(e){}};clearTimeout(this._rtm);if(n-(this._rl||0)>160)go();else this._rtm=setTimeout(go,160-(n-this._rl))}
 applyRate(){this.elRate(clamp(this.curRate(),.25,4));this.reanchorBL();if(this.rev)this.ep({t:'mot',tv:-this.curRate()});
   else if(this.S.on&&this.S.mode==='play'){if(this.engCanPlay())this.ep({t:'mot',tv:this.curRate()});else this.engStop(true,true)}}
+/* display clock: advances smoothly at the playing rate every frame and is pulled gently toward the
+   audio position, so jittery position reports from the audio thread do not make the waveform stutter */
+vpos(){const now=performance.now(),p=this.pos(),v=this._vp;
+  if(!v||now-v.n>200){this._vp={t:p,n:now};return p}
+  if(now===v.n)return v.t;
+  const S=this.S,dt=(now-v.n)/1000,rate=S.on?S.v:(this.playing&&!this.el.paused?this.el.playbackRate:0);
+  let t=v.t+rate*dt;const err=p-t,scr=S.on&&S.mode!=='play';
+  if(Math.abs(err)>(scr?.25:.06))t=p;else t+=err*(scr?.45:.06);
+  v.t=t;v.n=now;return t}
 pos(){const S=this.S;if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
   if(ct!==this._ct){this._ct=ct;this._ts=now}
   return this.playing&&!this.el.paused?ct+Math.min(.25,(now-this._ts)/1000)*this.el.playbackRate:ct}
@@ -1344,13 +1353,14 @@ let zoomSec=LS.get('zoom',6);
 function drawZoom(d){const cv=d.$.zw;if(!cv.offsetParent)return;drawLane(d,cv.getContext('2d'),cv.width,cv.height,DPR())}
 function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
   if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',(g.lx||10)*r,H/2+5*r);return}
-  const p=d.peaks,nb=p.bands[0].length,t=d.pos(),Vs=zoomSec*d.rate(),t0=t-Vs/2,k=Vs/W,mid=H/2,stp=Math.max(1,Math.round(1.5*r));
+  const p=d.peaks,nb=p.bands[0].length,t=d.vpos(),Vs=zoomSec*d.rate(),t0=t-Vs/2,k=Vs/W,mid=H/2,stp=Math.max(1,Math.round(1.5*r));
   if(d.loop.on||d.loop.e>d.loop.s){const x0=(d.loop.s-t0)/k,x1=(d.loop.e-t0)/k;g.fillStyle=d.loop.on?'rgba(255,210,63,.18)':'rgba(255,255,255,.05)';g.fillRect(x0,0,x1-x0,H)}
   const cols=['#2f7bff','#ffa22b','#f4f4f4'],sc=[.98,.7,.42];
   for(let b=0;b<3;b++){const arr=p.bands[b];g.fillStyle=cols[b];g.beginPath();
-    for(let x=0;x<W;x+=stp){const tt=t0+x*k;if(tt<0)continue;const a=Math.floor(tt*p.PR);if(a>=nb)break;const e=Math.min(nb,Math.max(a+1,Math.floor((tt+stp*k)*p.PR)));let m=0;for(let j=a;j<e;j++)if(arr[j]>m)m=arr[j];
+    // columns are anchored to absolute song time (not to screen pixels) so the shape scrolls rigidly instead of shimmering
+    const D=stp*k;for(let n=Math.floor(t0/D);;n++){const tt=n*D,x=(tt-t0)/k;if(x>=W)break;if(tt<0)continue;const a=Math.floor(tt*p.PR);if(a>=nb)break;const e=Math.min(nb,Math.max(a+1,Math.floor((tt+D)*p.PR)));let m=0;for(let j=a;j<e;j++)if(arr[j]>m)m=arr[j];
       const h=m*mid*sc[b];if(h>.3)g.rect(x,mid-h,stp,h*2)}g.fill()}
-  if(d.bpm){const bl=60/d.bpm;let n=Math.ceil((t0-d.grid)/bl);for(;;n++){const bt=d.grid+n*bl;if(bt>t0+Vs)break;const x=Math.round((bt-t0)/k),dn=((n%4)+4)%4===0;
+  if(d.bpm){const bl=60/d.bpm;let n=Math.ceil((t0-d.grid)/bl);for(;;n++){const bt=d.grid+n*bl;if(bt>t0+Vs)break;const x=(bt-t0)/k,dn=((n%4)+4)%4===0;
     g.fillStyle=dn?'rgba(255,60,60,.95)':'rgba(255,255,255,.5)';g.fillRect(x,0,dn?2*r:r,6*r);g.fillRect(x,H-6*r,dn?2*r:r,6*r);if(dn){g.fillStyle='rgba(255,255,255,.18)';g.fillRect(x,0,r,H)}}}
   d.hot.forEach((h,i)=>{if(h==null)return;const x=(h-t0)/k;if(x<-10||x>W+10)return;g.fillStyle=HC[i];g.beginPath();g.moveTo(x,0);g.lineTo(x+9*r,0);g.lineTo(x,10*r);g.fill();g.fillRect(x,0,1.5*r,H);
     g.font='700 '+(11*r)+'px "Barlow Condensed",sans-serif';g.fillText('ABCDEFGH'[i],x+3*r,H-3*r)});
