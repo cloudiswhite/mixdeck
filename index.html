@@ -1484,6 +1484,10 @@ let bufHold={t:null,b:null};
 async function anaBuf(t,buf){const a=await analyze(buf);if(a){t.ana=a;IDB.set('ana_'+tkey(t),packAna(a,t))}return a}
 function ensureAna(t,buf){if(t.ana)return Promise.resolve(t.ana);if(!t.anaP)t.anaP=anaBuf(t,buf).finally(()=>{t.anaP=null;t.anaSt=t.ana?'':'Analisis gagal';renderLibSoon()});return t.anaP}
 const AQ=[];let aqBusy=false;
+/* crash guard: a track whose analysis killed the page (out of memory on phones) is remembered and not analysed automatically again */
+const MOBILE=matchMedia('(pointer:coarse)').matches,anaSkip=new Set(LS.get('anaSkip',[]));
+{const k=LS.get('anaTry',null);if(k){anaSkip.add(k);LS.set('anaSkip',[...anaSkip]);LS.set('anaTry',null);setTimeout(()=>toast('Halaman sempat tertutup saat menganalisis lagu. Lagu itu tidak dianalisis otomatis lagi.'),1500)}}
+const SAFE=/[#&]safe\b/.test(location.hash)||LS.get('bootFail',0)>=2;LS.set('bootFail',LS.get('bootFail',0)+1);setTimeout(()=>LS.set('bootFail',0),25000);
 function queueAna(t){if(t.ana||t.anaP||t.demo||AQ.includes(t))return;t.anaSt='Antre analisis';AQ.push(t);aqRun()}
 async function aqRun(){if(aqBusy)return;aqBusy=true;
   while(AQ.length){const t=AQ.shift();if(t.ana||t.anaP)continue;
@@ -1491,9 +1495,11 @@ async function aqRun(){if(aqBusy)return;aqBusy=true;
       if(c&&c.b){t.ana=unpackAna(c);t.dur=c.dur;t.sr=c.sr;t.anaSt='';renderLibSoon();continue}
       if(t.fetchP)await t.fetchP.catch(()=>{});if(!t.file){t.anaSt=t.anaSt||'Gagal';continue}
       if(t.ana||t.anaP)continue;
-      t.anaSt='Menganalisis…';renderLibSoon();ensure();
-      const buf=await ctx.decodeAudioData(await t.file.arrayBuffer());t.dur=buf.duration;t.sr=buf.sampleRate;bufHold={t,b:buf};
-      await ensureAna(t,buf);
+      const key=tkey(t);
+      if(SAFE||anaSkip.has(key)||MOBILE&&t.size>45e6){t.anaSt='Dianalisis saat di-load';renderLibSoon();continue}
+      t.anaSt='Menganalisis…';renderLibSoon();ensure();LS.set('anaTry',key);
+      try{const buf=await ctx.decodeAudioData(await t.file.arrayBuffer());t.dur=buf.duration;t.sr=buf.sampleRate;bufHold=MOBILE?{}:{t,b:buf};
+      await ensureAna(t,buf)}finally{LS.set('anaTry',null)}
     }catch(e){console.log(e);t.anaSt='Gagal dianalisis'}
     renderLibSoon()}
   aqBusy=false}
