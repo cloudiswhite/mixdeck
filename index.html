@@ -495,7 +495,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <h3>Deck (gaya CDJ)</h3>
   <ul>
     <li><b>Layar</b>: waveform RGB (biru = bass, oranye = mid, putih = treble) dengan beatgrid, phase meter terhadap deck lain, waktu, tempo, BPM dan status MT/Q/SLIP/LOOP/SYNC.</li>
-    <li><b>Jog</b>: seperti CDJ, satu putaran penuh = 1,8 detik lagu (33⅓ rpm). Di mode VINYL, menyentuh piringan atas menghentikan lagu dan suaranya mengikuti jarimu persis, termasuk saat jari diam. Saat dilepas, piringan kembali ke kecepatan normal (atur di menu Audio). Cincin luar jog selalu untuk nudge tempo. Saat pause, jog mencari posisi sambil terdengar.</li>
+    <li><b>Jog</b>: seperti CDJ, satu putaran penuh = 1,8 detik lagu (33⅓ rpm). Di mode VINYL, menyentuh piringan atas menghentikan lagu dan suaranya mengikuti jarimu persis, termasuk saat jari diam. Saat dilepas, piringan kembali ke kecepatan normal (atur di menu Audio). Putar cepat lalu lepas (spin/backspin) dan piringan terus berputar dengan momentumnya sendiri lalu melambat, juga saat lagu di-pause. Cincin luar jog selalu untuk nudge tempo. Saat pause, jog mencari posisi sambil terdengar.</li>
     <li><b>CUE</b>: saat pause tekan untuk menyimpan titik, tahan untuk preview. Saat main, kembali ke cue dan berhenti. <b>PLAY</b> berkedip saat pause.</li>
     <li><b>SYNC</b> menyamakan tempo dan fase. <b>MT</b> (master tempo) menjaga nada saat tempo berubah. <b>T.RESET</b> kembali ke 0%.</li>
     <li><b>Loop</b>: IN, OUT, LOOP/EXIT, ½, ×2. Loop berjalan presisi per sampel saat MT mati atau tempo 0%.</li>
@@ -1108,7 +1108,7 @@ uiPlay(){const p=this.$.ply;p.classList.toggle('on',this.playing);p.classList.to
   this.$.cue.classList.toggle('on',!this.playing&&!!this.ld&&Math.abs(this.pos()-this.cue)<.06)}
 uiSync(){this.$.sync.classList.toggle('on',this.sync);this.flag('fsy',this.sync)}
 flag(c,on){const f=this.root.querySelector('.'+c);if(f)f.classList.toggle('on',on)}
-play(){ensure();this.playing=true;if(!this.S.on){if(this.buf&&this.engG)this.engStart('play',this.curRate(),this.curRate(),.002);else this.el.play().catch(()=>{})}this.syncLoopEngine();this.uiPlay()}
+play(){ensure();this.playing=true;if(!this.S.on){if(this.buf&&this.engG)this.engStart('play',this.curRate(),this.curRate(),.002);else this.el.play().catch(()=>{})}else if(this.S.mode==='fling'){this.S.mode='play';this.ep({t:'mot',mode:'play',tv:this.curRate(),k:.002})}this.syncLoopEngine();this.uiPlay()}
 pause(){if(this.S.on)this.engStop(false);this.playing=false;this.el.pause();this.syncLoopEngine();this.uiPlay()}
 togglePlay(){if(!this.ld)return toast('Muat lagu dulu ke deck '+this.N);
   if(this.S.on&&(this.S.mode==='brake'||this.S.mode==='spin')){this.playing=true;this.engStop(true);this.uiPlay();return}
@@ -1245,15 +1245,18 @@ ui(){
   attachJog(this.$.jog,{down:r=>this.jogDown(r),move:(hd,hv,om)=>this.jogMove(hd,hv,om),up:()=>this.jogUp()});
   this.renderPads();this.uiPitch();this.uiLoop();this.uiPlay();
 }
-jogDown(ring){if(!this.dec())return false;ensure();if(this.jg||this.busy()&&!['scr','rel'].includes(this.S.mode))return false;
+jogDown(ring){if(!this.dec())return false;ensure();if(this.jg||this.busy()&&!['scr','rel','fling'].includes(this.S.mode))return false;
   const scratch=!ring&&(this.vinyl||!this.playing);this.jg={scratch};this.$.jog.classList.add('act');
   if(scratch){if(this.playing)this.slipBegin();this.engStart('scr',this.S.on?undefined:(this.playing?this.curRate():0),0,.01);this.ep({t:'touch'})}return true}
 jogMove(hd,hv,om){const j=this.jg;if(!j)return;
-  if(j.scratch)this.ep({t:'hand',hd,hv});
+  if(j.scratch){this.ep({t:'hand',hd,hv});j.hv=hv;j.mt=performance.now()}
   else{this.nudge=1+clamp(om/(2*Math.PI)*1.8*.5,-.6,.6);this.applyRate();clearTimeout(this.nT);this.nT=setTimeout(()=>{this.nudge=1;this.applyRate()},70)}}
 jogUp(){const j=this.jg;if(!j)return;this.jg=null;this.$.jog.classList.remove('act');
   if(!j.scratch){this.nudge=1;this.applyRate();return}
-  if(!this.playing){this.engStop(false);return}
+  /* flick: a fast release keeps the platter spinning with its own momentum (friction / motor torque slow it down) */
+  const hv=j.mt&&performance.now()-j.mt<70?j.hv||0:0,kT=t=>1-Math.exp(-1/(ctx.sampleRate*t));
+  if(!this.playing){if(Math.abs(hv)>.5){this.S.mode='fling';this.ep({t:'mot',mode:'fling',v:hv,tv:0,k:kT(.55)})}else this.engStop(false);return}
+  if(!this.slipA&&Math.abs(hv-this.curRate())>.6){this.ep({t:'mot',mode:'rel',v:hv,tv:this.curRate(),k:kT(hv<0?.45:.3)});this.S.mode='rel';return}
   const g=this.slipA?this.slipEnd():null;
   if(g!=null){this.S.p=g;this.S.rt=performance.now();this.ep([{t:'p',p:g},{t:'mot',mode:'rel',v:this.curRate(),tv:this.curRate(),k:.004}])}
   else this.ep({t:'mot',mode:'rel',tv:this.curRate(),k:this.relK()});
@@ -1267,6 +1270,7 @@ tick(now,fno){
   if(S.on&&S.mode==='play'&&S.p>=this.dur()-.06){this.playing=false;this.engStop(false);this.uiPlay()}
   {const lk=L.on?L.s+','+L.e:'0';if(lk!==this._lk&&this.engReady){this._lk=lk;this.ep({t:'loop',on:L.on,s:L.s,e:L.e})}}
   if(S.on&&(S.mode==='brake'||S.mode==='spin')&&Math.abs(S.v)<.006){this.playing=false;this.engStop(false);this.uiPlay()}
+  if(S.on&&S.mode==='fling'&&Math.abs(S.v)<.01)this.engStop(false);
   if(S.on&&S.mode==='srch'&&(S.p<=0||S.p>=this.dur()-.1)&&!this._se){this._se=1;this.ep({t:'mot',tv:0})}if(S.mode!=='srch')this._se=0;
   if(this.sync&&this.bpm){const o=decks[1-this.i];if(o.bpm){const tp=(o.bpmEff()/this.bpm-1)/this.range;if(Math.abs(tp)<=1&&Math.abs(tp-this.pitch)>1e-4)this.setPitch(tp)}}
   if(fno%15===0&&ctx&&X.color==='dub'&&Math.abs(this.mx.color)>.02)this.applyColor();
