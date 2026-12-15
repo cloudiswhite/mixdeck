@@ -245,8 +245,19 @@ body.remote{overflow:hidden}
 #rJog{width:100%;height:100%;padding:0;background:none;box-shadow:none;container-type:size;display:grid;place-items:center;border-radius:0}
 #rJog .jt{width:calc(min(100cqw,100cqh)*.86);height:auto;aspect-ratio:1;box-shadow:0 0 0 calc(min(100cqw,100cqh)*.065) #4b5058,0 0 0 calc(min(100cqw,100cqh)*.07) #08090b,inset 0 0 0 2px #000,inset 0 0 26px #000}
 #rJog.act .jt{box-shadow:0 0 0 calc(min(100cqw,100cqh)*.065) #4b5058,0 0 0 calc(min(100cqw,100cqh)*.07) var(--dc),inset 0 0 0 3px var(--dc),inset 0 0 26px #000}
+#wv{grid-column:1/-1;position:relative;background:var(--well);border:2px solid #000;border-radius:10px;box-shadow:0 0 0 1px #30343c;overflow:hidden;height:clamp(120px,22vh,220px)}
+#wvc{display:block;width:100%;height:100%;touch-action:none}
+.wvz{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:4px}
+.wvz button{width:34px;height:30px;border-radius:7px;border:1px solid #3a3d44;background:#1d2025cc;font:700 17px 'Barlow Condensed';color:var(--ink)}
+.cdj .zw{display:none}
+body.ph.ls #rig{grid-template-rows:auto minmax(0,1fr)}
+body.ph #wv{height:clamp(58px,20vh,96px);border-width:1px;border-radius:8px}
+body.ph .wvz{flex-direction:row;top:auto;bottom:3px;transform:none}body.ph .wvz button{width:30px;height:24px;font-size:15px}
+body.ph[data-v=mix] #wv,body.ph[data-v=fx] #wv{display:none}
+body.ph.ls[data-v=mix] #rig,body.ph.ls[data-v=fx] #rig{grid-template-rows:minmax(0,1fr)}
 </style>
 <main id="rig">
+  <section id="wv" aria-label="Waveform deck 1 dan 2"><canvas id="wvc"></canvas><div class="wvz"><button id="zIn" aria-label="Perbesar waveform">+</button><button id="zOut" aria-label="Perkecil waveform">−</button></div></section>
   <section class="cdj" id="dA"></section>
 
 <style>
@@ -1290,9 +1301,9 @@ tick(now,fno){
 
 /* ---------- zoom waveform (RGB 3-band) ---------- */
 let zoomSec=LS.get('zoom',6);
-function drawZoom(d){
-  const cv=d.$.zw,W=cv.width,H=cv.height,g=cv.getContext('2d'),r=DPR();g.fillStyle='#020305';g.fillRect(0,0,W,H);
-  if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',10*r,H/2+5*r);return}
+function drawZoom(d){const cv=d.$.zw;if(!cv.offsetParent)return;drawLane(d,cv.getContext('2d'),cv.width,cv.height,DPR())}
+function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
+  if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',(g.lx||10)*r,H/2+5*r);return}
   const p=d.peaks,nb=p.bands[0].length,t=d.pos(),Vs=zoomSec*d.rate(),t0=t-Vs/2,k=Vs/W,mid=H/2,stp=Math.max(1,Math.round(1.5*r));
   if(d.loop.on||d.loop.e>d.loop.s){const x0=(d.loop.s-t0)/k,x1=(d.loop.e-t0)/k;g.fillStyle=d.loop.on?'rgba(255,210,63,.18)':'rgba(255,255,255,.05)';g.fillRect(x0,0,x1-x0,H)}
   const cols=['#2f7bff','#ffa22b','#f4f4f4'],sc=[.98,.7,.42];
@@ -1307,7 +1318,20 @@ function drawZoom(d){
   const gh=d.ghost();if(gh!=null){const gx=(gh-t0)/k;g.fillStyle='rgba(194,139,255,.9)';g.fillRect(gx-r,0,2*r,H)}
   g.fillStyle='#ff3b3b';g.fillRect(W/2-r,0,2*r,H);
 }
-function sizeCanvases(){const r=DPR();decks.forEach(d=>{const c=d.$.zw;c.width=Math.max(1,c.clientWidth*r);c.height=Math.max(1,c.clientHeight*r);d.drawOverview()})}
+function sizeCanvases(){const r=DPR();decks.forEach(d=>{const c=d.$.zw;c.width=Math.max(1,c.clientWidth*r);c.height=Math.max(1,c.clientHeight*r);d.drawOverview()});
+  const w=$('#wvc');w.width=Math.max(1,w.clientWidth*r);w.height=Math.max(1,w.clientHeight*r)}
+/* combined waveform: deck 1 on top, deck 2 below, same real-time scale and one centre playhead so beats line up visually */
+function drawWave(){const cv=$('#wvc');if(!cv.offsetParent)return;const W=cv.width,H=cv.height,g=cv.getContext('2d'),r=DPR(),gap=Math.max(2,Math.round(3*r)),h=Math.floor((H-gap)/2);
+  decks.forEach((d,i)=>{g.save();g.translate(0,i?h+gap:0);g.beginPath();g.rect(0,0,W,h);g.clip();g.lx=40;drawLane(d,g,W,h,r);g.lx=0;
+    const fs=Math.max(11,Math.min(15,h/r*.28));g.font='700 '+(fs*r)+'px "Barlow Condensed",sans-serif';
+    g.fillStyle=i?'#3fb6ff':'#ff7a45';g.fillRect(0,0,(fs+8)*r,(fs+4)*r);g.fillStyle='#000';g.fillText(String(i+1),4*r,(fs+1)*r);
+    let x=(fs+14)*r;if(d.bpm){g.fillStyle='#ffc36b';const t=d.bpmEff().toFixed(1)+' BPM';g.fillText(t,x,(fs+1)*r);x+=g.measureText(t).width+12*r}
+    if(d.track){g.fillStyle='#8ea4bd';let n=d.track.name;while(n.length>3&&x+g.measureText(n).width>W/2-14*r)n=n.slice(0,-2)+'…';if(n.length>3)g.fillText(n,x,(fs+1)*r)}
+    g.restore()});
+  g.fillStyle='#1b1e24';g.fillRect(0,h,W,gap);g.fillStyle='#ff3b3b';g.fillRect(W/2-r,0,2*r,H)}
+const setZoom=z=>{zoomSec=clamp(z,1.5,32);LS.set('zoom',zoomSec)};
+$('#zIn').addEventListener('click',()=>setZoom(zoomSec/1.4));$('#zOut').addEventListener('click',()=>setZoom(zoomSec*1.4));
+$('#wvc').addEventListener('wheel',e=>{e.preventDefault();setZoom(zoomSec*Math.pow(1.0015,e.deltaY))},{passive:false});
 
 /* ---------- sampler ---------- */
 let smpTarget=-1;
@@ -1614,14 +1638,14 @@ const lvl=an=>{an.getFloatTimeDomainData(tmp);let m=0;for(let i=0;i<tmp.length;i
 const vuEls=[$('#vuA b'),$('#vuB b'),$('#vuML b'),$('#vuMR b')],mvu=$('.mvu b');let fno=0;
 setInterval(()=>{decks.forEach(d=>{const L=d.loop;if(!d.buf||!L.on||d.bl||d.S.on||!d.playing||!(L.e>L.s))return;const t=d.pos();if(t>=L.e-.004)d.seekEl(L.s+Math.max(0,(t-L.e)%(L.e-L.s)))})},4);
 function frame(now){fno++;
-  decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.ld)drawZoom(d)});
+  decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.ld)drawZoom(d)});drawWave();
   if(ctx){const ls=[lvl(decks[0].an),lvl(decks[1].an),lvl(M.anL),lvl(M.anR)];
     ls.forEach((v,i)=>{vuS[i]=Math.max(v,vuS[i]-.025);vuEls[i].style.height=((1-vuS[i])*100).toFixed(1)+'%'});mvu.style.width=((1-Math.max(vuS[2],vuS[3]))*100).toFixed(1)+'%';
     if(BF.E&&fno%12===0&&Math.abs(BF.bpm()-(BF.lastBpm||0))>.05)BF.apply()}
   if(rec)$('#bRec').textContent='■ '+fmt2((performance.now()-rec.t0)/1000)+' · '+(rec.bytes()/1048576).toFixed(0)+' MB';
   requestAnimationFrame(frame)}
 new ResizeObserver(sizeCanvases).observe(document.body);
-{const ro=new ResizeObserver(()=>requestAnimationFrame(sizeCanvases));decks.forEach(d=>ro.observe(d.$.zw))}
+{const ro=new ResizeObserver(()=>requestAnimationFrame(sizeCanvases));decks.forEach(d=>ro.observe(d.$.zw));ro.observe($('#wvc'))}
 /* phone layout switching */
 const phMq=matchMedia('(pointer:coarse) and (orientation:landscape) and (max-height:540px), (orientation:portrait) and (max-width:700px)');
 function setView(v){document.body.dataset.v=v;$$('#vsw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));LS.set('view',v);requestAnimationFrame(sizeCanvases)}
