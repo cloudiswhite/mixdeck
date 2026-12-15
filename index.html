@@ -163,6 +163,19 @@ body.fit .bfd{padding:4px 9px}
 .kh{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:4px 18px;margin:6px 0 10px}
 .kh div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #ffffff10;padding:3px 0;font-size:14px}
 .kh h4{grid-column:1/-1;margin:8px 0 2px;font:700 15px 'Barlow Condensed';color:var(--dim)}
+.cdj{position:relative}
+.ged{display:none;position:absolute;left:8px;right:8px;top:8px;z-index:30;flex-direction:column;gap:6px;padding:9px;border-radius:12px;background:#15171bf2;border:1px solid #3a3d44;box-shadow:0 12px 30px #000c}
+.ged.on{display:flex}
+.ge-h{display:flex;align-items:center;gap:10px;font:700 15px 'Barlow Condensed'}
+.ge-bpm{font:700 22px 'Barlow Condensed';color:#ffc36b;margin-left:auto}
+.ge-mode{font:700 12px 'Barlow Condensed';font-style:normal;padding:2px 7px;border-radius:5px;background:#2a2e35;color:var(--dim)}
+.ge-mode.on{background:var(--dc);color:#111}
+.ge-x{min-width:36px}
+.ge-r{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.ge-r span{width:52px;font:700 13px 'Barlow Condensed';color:var(--dim)}
+.ge-r .sm{flex:1 1 auto;min-height:34px;padding:0 8px}
+.ge-n{margin:0;font-size:12px;color:var(--dim)}
+.sm.grd.on{background:var(--dc);color:#111}
 body:not(.ph) .vsw{display:none!important}
 body.ph header{padding:4px 6px}
 body.ph claude-header{flex-wrap:nowrap;gap:4px}
@@ -738,20 +751,62 @@ async function makeSamples(){
 
 /* ---------- analysis: 3-band waveform, BPM, grid, key ---------- */
 /* analysis: band split is rendered natively (OfflineAudioContext), peaks/BPM/grid/key run in a Web Worker so the playing deck never stutters */
+/* beat tracker: log-compressed band flux, autocorrelation for the tempo, then folding the whole track by the beat period
+   for the exact BPM; phase from kick/bass only so the grid sits on the beat (not the hi-hat). Synthetic tests: about 1-3 ms. */
+function beatTrack(low,mid,high,SR){
+  const FR=400,hop=SR/FR,ne=Math.floor(low.length/hop);if(ne<FR*4)return{bpm:0,grid:0};
+  const band=a=>{const L=new Float32Array(ne);for(let i=0;i<ne;i++){let s=0;const a0=Math.floor(i*hop),a1=Math.floor((i+1)*hop);for(let k=a0;k<a1;k++)s+=a[k]*a[k];L[i]=Math.log(1+300*Math.sqrt(s/(a1-a0)))}
+    const f=new Float32Array(ne);let m=0;for(let i=1;i<ne;i++){const d=L[i]-L[i-1];f[i]=d>0?d:0;m+=f[i]}m=m/ne||1;for(let i=0;i<ne;i++)f[i]/=m;return f};
+  const fl=band(low),fm=band(mid),fh=band(high),on=new Float32Array(ne);
+  for(let i=0;i<ne;i++)on[i]=fl[i]+.5*fm[i]+.35*fh[i];
+  {const W=Math.round(FR*.1),c=new Float32Array(ne);let s=0;for(let i=0;i<ne;i++){s+=on[i];if(i>=W)s-=on[i-W];c[i]=s/Math.min(i+1,W)}
+   for(let i=0;i<ne;i++){const j=Math.min(ne-1,i+(W>>1)),v=on[i]-c[j];on[i]=v>0?v:0}}
+  // coarse tempo: autocorrelation of a 100 fps copy, comb over harmonics, mild prior around 125 BPM
+  const D=4,n2=Math.floor(ne/D),o2=new Float32Array(n2);for(let i=0;i<n2;i++){let s=0;for(let k=0;k<D;k++)s+=on[i*D+k];o2[i]=s}
+  const F2=FR/D,maxLag=Math.ceil(F2*60/60*4)+2,ac=new Float32Array(maxLag+1);
+  for(let l=1;l<=maxLag;l++){let s=0;for(let i=0;i+l<n2;i++)s+=o2[i]*o2[i+l];ac[l]=s/(n2-l)}
+  const acAt=x=>{const i=Math.floor(x),f=x-i;return i+1<=maxLag?ac[i]*(1-f)+ac[i+1]*f:0};
+  let best=0,bs=-1;
+  for(let b=70;b<=190;b+=.1){const P=F2*60/b;const s=(acAt(P)+.5*acAt(2*P)+.5*acAt(4*P)+.25*acAt(3*P))*Math.exp(-.5*Math.pow(Math.log2(b/125)/.8,2));if(s>bs){bs=s;best=b}}
+  if(!(bs>0))return{bpm:0,grid:0};
+  {const sc=b=>{const P=F2*60/b;return acAt(P)+.5*acAt(2*P)+.5*acAt(4*P)+.25*acAt(3*P)};if(best<90&&sc(best*2)>=.5*sc(best))best*=2}
+  // fine tempo + phase: fold the full-resolution onset curve by the beat period; the sharpest fold wins
+  const NB=120,h=new Float64Array(NB);
+  const fold=b=>{const P=FR*60/b;h.fill(0);for(let i=0;i<ne;i++){if(!on[i])continue;const ph=(i/P)%1;h[Math.floor(ph*NB)]+=on[i]}
+    let m=0,mi=0,tot=0;for(let k=0;k<NB;k++){const v=h[(k+NB-1)%NB]*.5+h[k]+h[(k+1)%NB]*.5;tot+=h[k];if(v>m){m=v;mi=k}}return{s:m/(tot||1),mi,P}};
+  let fb=best,fs=-1;for(let b=best*.985;b<=best*1.015;b+=.01){const r=fold(b);if(r.s>fs){fs=r.s;fb=b}}
+  for(let b=fb-.012;b<=fb+.012;b+=.002){const r=fold(b);if(r.s>fs){fs=r.s;fb=b}}
+  // produced music is almost always on a whole (or half) BPM: snap when the estimate is that close
+  const R=Math.round(fb),R2=Math.round(fb*2)/2;const bpm=Math.abs(fb-R)<.03?R:Math.abs(fb-R2)<.015?R2:Math.round(fb*100)/100;
+  // precise phase: weighted circular mean of onsets near the fold peak
+  // phase comes from kick/bass (+ a little snare), never from hi-hats, so the grid lands on the beat, not the off-beat
+  const op=new Float32Array(ne);for(let i=0;i<ne;i++)op[i]=fl[i]+.2*fm[i];
+  {const W=Math.round(FR*.1),c=new Float32Array(ne);let s=0;for(let i=0;i<ne;i++){s+=op[i];if(i>=W)s-=op[i-W];c[i]=s/Math.min(i+1,W)}
+   for(let i=0;i<ne;i++){const j=Math.min(ne-1,i+(W>>1)),v=op[i]-c[j];op[i]=v>0?v:0}}
+  const P=FR*60/bpm;h.fill(0);for(let i=0;i<ne;i++)if(op[i])h[Math.floor(((i/P)%1)*NB)]+=op[i];
+  let mi=0,mv=-1;for(let k=0;k<NB;k++){const v=h[(k+NB-1)%NB]*.5+h[k]+h[(k+1)%NB]*.5;if(v>mv){mv=v;mi=k}}
+  let cx=0,cy=0;const pk=(mi+.5)/NB;
+  for(let i=0;i<ne;i++){if(!op[i])continue;let d=(i/P)%1-pk;d-=Math.round(d);if(Math.abs(d)>.08)continue;const w=op[i]*op[i],a=2*Math.PI*(i/P);cx+=w*Math.cos(a);cy+=w*Math.sin(a)}
+  let ph=Math.atan2(cy,cx)/(2*Math.PI);ph=(ph%1+1)%1;
+  const LAT=.002; // the two 200 Hz low-pass stages delay the kick by about 2 ms
+  let t0=ph*P/FR-LAT;const bl=60/bpm;t0=((t0%bl)+bl)%bl;
+  // downbeat: first beat where the track's energy really starts is taken as beat 1
+  const strength=t=>{const c=Math.round(t*FR);let m=0;for(let k=c-3;k<=c+3;k++)if(k>=0&&k<ne&&fl[k]+fm[k]>m)m=fl[k]+fm[k];return m};
+  const nBeats=Math.floor((ne/FR-t0)/bl),Lb=[],Mb=[];for(let n=0;n<nBeats;n++){const c=Math.round((t0+n*bl)*FR);let l=0,m=0;for(let k=c-4;k<=c+6;k++)if(k>=0&&k<ne){if(fl[k]>l)l=fl[k];if(fm[k]>m)m=fm[k]}Lb.push(l);Mb.push(m)}
+  // bar phase: kicks land on 1 (and 3), snares/claps on 2 and 4
+  const S=[0,0,0,0];for(let n=0;n<nBeats;n++)S[n%4]+=Lb[n]-1.5*Mb[n];
+  const med=Lb.slice().sort((a,b)=>a-b)[Lb.length>>1]||0;let first=0;for(let n=0;n<nBeats;n++)if(t0+n*bl>.05&&Lb[n]>med*.6){first=n;break}
+  const ord=[0,1,2,3].sort((a,b)=>S[b]-S[a]),span=Math.abs(S[ord[0]])+1e-9;let j=ord[0];
+  j=first%4; // most DJ tracks start on a downbeat; the snare test above only breaks ties when no clear start exists
+  if(!(first>0||Lb[0]>med*.6))for(const c of ord)if(S[ord[0]]-S[c]<=.12*span){j=c;break}
+  const d1=t0+j*bl,bar=4*bl,grid=((d1%bar)+bar)%bar;
+  return{bpm,grid}
+}
 function anaCore(low,mid,high,mono,SR){
   const dur=low.length/SR,PR=150,nb=Math.ceil(dur*PR),bands=[new Float32Array(nb),new Float32Array(nb),new Float32Array(nb)],src=[low,mid,high];
   for(let k=0;k<3;k++){const a=src[k],o=bands[k];let mx=1e-6;for(let b=0;b<nb;b++){const s0=Math.floor(b*SR/PR),s1=Math.min(a.length,Math.floor((b+1)*SR/PR));let m=0;for(let j=s0;j<s1;j++){const v=a[j]<0?-a[j]:a[j];if(v>m)m=v}o[b]=m;if(m>mx)mx=m}
     const sc=.95/mx;for(let b=0;b<nb;b++)o[b]*=sc}
-  const FR=200,hop=SR/FR,ne=Math.floor(low.length/hop),env=new Float32Array(ne),on=new Float32Array(ne);
-  for(let i=0;i<ne;i++){let s2=0;const a=Math.floor(i*hop),e=Math.floor((i+1)*hop);for(let k=a;k<e;k++)s2+=low[k]*low[k];env[i]=Math.sqrt(s2/(e-a))}
-  for(let i=1;i<ne;i++)on[i]=Math.max(0,env[i]-env[i-1]);
-  const at=x=>{const i=x|0,fr=x-i;return i+1<ne?on[i]+(on[i+1]-on[i])*fr:0};
-  const w0=Math.max(1,Math.floor(ne/2-60*FR)),w1=Math.min(ne,w0+120*FR);
-  const score=bpm=>{const P=FR*60/bpm;let s=0;for(let i=w0;i<w1-4*P;i++)s+=on[i]*(at(i+P)+.5*at(i+2*P)+.25*at(i+4*P));return s};
-  let best=120,bs=-1;for(let b=78;b<=180;b+=.5){const s=score(b);if(s>bs){bs=s;best=b}}
-  let fb=best;bs=-1;for(let b=best-.6;b<=best+.6;b+=.02){const s=score(b);if(s>bs){bs=s;fb=b}}
-  let bpm=Math.abs(fb-Math.round(fb))<.35?Math.round(fb):Math.round(fb*100)/100;if(!(bs>0))bpm=0;
-  let grid=0;if(bpm){const P=FR*60/bpm;let bo=0,bv=-1;for(let o=0;o<P;o+=.5){let s=0;for(let x=o;x<ne;x+=P)s+=at(x);if(s>bv){bv=s;bo=o}}grid=bo/FR}
+  const bt=beatTrack(low,mid,high,SR),bpm=bt.bpm,grid=bt.grid;
   let key=null;try{
     const NOTE=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'],CAM_MAJ=[8,3,10,5,12,7,2,9,4,11,6,1],CAM_MIN=[5,12,7,2,9,4,11,6,1,8,3,10];
     const PMAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],PMIN=[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
@@ -767,11 +822,11 @@ function anaCore(low,mid,high,mono,SR){
         for(let k=0;k<12;k++){const a=chroma[(k+t)%12]-ma,b=prof[k]-mb;n+=a*b;da+=a*a;dbb+=b*b}return n/Math.sqrt(da*dbb+1e-12)};
       let bv=-2;for(let t=0;t<12;t++){const a=corr(PMAJ,t),b=corr(PMIN,t);if(a>bv){bv=a;key={name:NOTE[t],cam:CAM_MAJ[t]+'B'}}if(b>bv){bv=b;key={name:NOTE[t]+'m',cam:CAM_MIN[t]+'A'}}}}
   }catch(e){}
-  return{bands,PR,bpm,grid,key};
+  return{v:2,bands,PR,bpm,grid,key};
 }
 let AW=null;const awJobs=new Map();let awId=0;
 function anaWorker(){if(AW!==null)return AW;
-  try{const u=URL.createObjectURL(new Blob([anaCore.toString()+'\nonmessage=e=>{const d=e.data,r=anaCore(d.l,d.m,d.h,d.x,d.sr);postMessage({id:d.id,r},r.bands.map(b=>b.buffer))}'],{type:'application/javascript'}));
+  try{const u=URL.createObjectURL(new Blob([beatTrack.toString()+'\n'+anaCore.toString()+'\nonmessage=e=>{const d=e.data,r=anaCore(d.l,d.m,d.h,d.x,d.sr);postMessage({id:d.id,r},r.bands.map(b=>b.buffer))}'],{type:'application/javascript'}));
     AW=new Worker(u);AW.onmessage=e=>{const j=awJobs.get(e.data.id);if(j){awJobs.delete(e.data.id);j.res(e.data.r)}};
     AW.onerror=()=>{const js=[...awJobs.values()];awJobs.clear();AW=false;js.forEach(j=>j.res(null))}}catch(e){AW=false}
   return AW}
@@ -964,6 +1019,13 @@ const deckHTML=(L,N)=>`
  <button class="rb cue">CUE</button>
  <button class="rb ply blink" aria-label="Play/Pause">${PLAY_SVG}</button>
  <div class="ut"><button class="sm qz on">Q</button><button class="sm vin">VINYL</button><button class="sm sh">SHIFT</button><button class="sm load">LOAD</button><button class="sm tap">TAP</button><button class="sm hb">BPM ½</button><button class="sm dbb">BPM ×2</button><button class="sm grd">GRID</button></div>
+</div>
+<div class="ged" role="dialog" aria-label="Pengatur beat grid deck ${N}">
+ <div class="ge-h"><b>BEAT GRID</b><span class="ge-bpm">— BPM</span><i class="ge-mode">AUTO</i><button class="sm ge-x" aria-label="Tutup">✕</button></div>
+ <div class="ge-r"><span>BPM</span><button class="sm" data-g="b-0.1">−0.1</button><button class="sm" data-g="b-0.01">−0.01</button><button class="sm" data-g="b+0.01">+0.01</button><button class="sm" data-g="b+0.1">+0.1</button><button class="sm" data-g="half">½</button><button class="sm" data-g="dbl">×2</button><button class="sm" data-g="tap">TAP</button></div>
+ <div class="ge-r"><span>GESER</span><button class="sm" data-g="s-10">◀◀ 10ms</button><button class="sm" data-g="s-1">◀ 1ms</button><button class="sm" data-g="s+1">1ms ▶</button><button class="sm" data-g="s+10">10ms ▶▶</button></div>
+ <div class="ge-r"><button class="sm" data-g="one">Ketukan 1 di sini</button><button class="sm" data-g="here">Grid tepat di sini</button><button class="sm" data-g="auto">Kembali ke auto</button></div>
+ <p class="ge-n">Lihat garis grid di waveform: garis merah = ketukan 1. Geser sampai garis tepat di awal kick.</p>
 </div>`;
 const LOOPB=[.25,.5,1,2,4,8,16,32],LOOPL=['1/4','1/2','1','2','4','8','16','32'],JMP=[-16,-8,-4,-1,1,4,8,16];
 const lbTxt=b=>b<1?'1/'+Math.round(1/b):String(Math.round(b*100)/100);
@@ -1041,7 +1103,7 @@ constructor(i){
   this.i=i;this.L='AB'[i];this.N=i+1;this.root=$('#d'+this.L);this.root.innerHTML=deckHTML(this.L,this.N);
   const el=this.el=new Audio();el.preload='auto';el.preservesPitch=true;el.webkitPreservesPitch=true;el.mozPreservesPitch=true;
   el.addEventListener('ended',()=>{if(!this.S.on&&!this.bl){this.playing=false;this.uiPlay()}});
-  Object.assign(this,{buf:null,peaks:null,track:null,bpm:0,grid:0,key:null,pitch:0,range:.08,nudge:1,bendF:1,keylock:true,quant:true,vinyl:false,shift:false,sync:false,
+  Object.assign(this,{buf:null,peaks:null,track:null,bpm:0,grid:0,gm:false,key:null,pitch:0,range:.08,nudge:1,bendF:1,keylock:true,quant:true,vinyl:false,shift:false,sync:false,
     playing:false,cue:0,hot:Array(8).fill(null),loop:{on:false,s:0,e:0,auto:null,inSet:false},lb:4,pm:'cue',slipOn:false,slipA:null,rev:false,bl:null,
     S:{on:false,mode:null,p:0,v:0,rt:0},hoTok:0,jg:null,_ct:0,_ts:0,tok:0,taps:[],cueMode:null,padPrev:-1,
     mx:{trim:0,hi:0,mid:0,lo:0,color:0,fader:.8,cue:false}});
@@ -1188,7 +1250,24 @@ syncTo(){const o=decks[1-this.i];if(!this.bpm||!o.bpm){toast('BPM kedua deck har
 phaseOff(){const o=decks[1-this.i];if(!this.bpm||!o.bpm||!o.ld)return null;const ob=60/o.bpm,tb=60/this.bpm;let a=((o.pos()-o.grid)/ob)%1,b=((this.pos()-this.grid)/tb)%1;
   if(a<0)a+=1;if(b<0)b+=1;let d=a-b;if(d>.5)d-=1;if(d<-.5)d+=1;return d}
 trackKey(){return this.track?tkey(this.track):''}
-saveMeta(){if(this.track)LS.set('cue_'+this.trackKey(),{hot:this.hot,bpm:this.bpm,grid:this.grid,cue:this.cue})}
+saveMeta(){if(this.track)LS.set('cue_'+this.trackKey(),{hot:this.hot,cue:this.cue,gm:this.gm,bpm:this.gm?this.bpm:0,grid:this.gm?this.grid:null})}
+normG(g){if(!this.bpm)return g;const B=240/this.bpm;return((g%B)+B)%B}
+/* change BPM but keep the beat nearest the playhead where it is, so the part you are looking at stays on the grid */
+setBpmAnch(nb){if(!(nb>=30&&nb<=400))return;if(!this.bpm){this.bpm=nb;this.grid=this.normG(this.pos());return}
+  const ob=60/this.bpm,n=Math.round((this.pos()-this.grid)/ob),a=this.grid+n*ob;this.bpm=nb;this.grid=this.normG(a-n*60/nb)}
+gridCmd(c){if(!this.ld)return;const t=this.pos();
+  if(c==='auto'){const a=this.track&&this.track.ana;if(!a)return toast('Analisis belum selesai');this.bpm=a.bpm;this.grid=a.grid;this.gm=false}
+  else if(c==='tap'){const m=MID['tap'+this.L];m&&m.press();return}
+  else{if(!this.bpm)return toast('Atur BPM dulu dengan TAP');
+    if(c[0]==='b')this.setBpmAnch(Math.round((this.bpm+parseFloat(c.slice(1)))*1000)/1000);
+    else if(c==='half')this.setBpmAnch(this.bpm/2);else if(c==='dbl')this.setBpmAnch(this.bpm*2);
+    else if(c[0]==='s')this.grid=this.normG(this.grid+parseFloat(c.slice(1))/1000);
+    else if(c==='one')this.grid=this.normG(this.snap(t));
+    else if(c==='here')this.grid=this.normG(t);
+    this.gm=true}
+  this.uiPitch();this.uiGrid();this.drawMarks();this.saveMeta()}
+uiGrid(){const e=this.root.querySelector('.ge-bpm');if(e)e.textContent=this.bpm?(Math.round(this.bpm*100)/100).toFixed(2)+' BPM':'— BPM';
+  const m=this.root.querySelector('.ge-mode');if(m){m.textContent=this.gm?'MANUAL':'AUTO';m.classList.toggle('on',this.gm)}}
 async load(tr){
   if(this.playing)return toast('Deck '+this.N+' sedang diputar. Pause dulu sebelum memuat lagu baru.');
   ensure();const tok=++this.tok;closeLayers();this.engStop(false);this.stopBL(true);
@@ -1201,7 +1280,7 @@ async load(tr){
     Object.assign(this,{buf:null,peaks:null,engHas:false,engWant:false,_cp:null,track:tr,ld:true,key:null,bpm:0,grid:0,cue:0,hot:Array(8).fill(null)});
     const ana=tr.ana;if(ana){this.peaks=ana;this.bpm=ana.bpm;this.grid=ana.grid;this.key=ana.key;this.cue=ana.grid}
     const sv=LS.get('cue_'+this.trackKey(),null);this._sv=sv;
-    if(sv){if(sv.bpm)this.bpm=sv.bpm;if(sv.grid!=null)this.grid=sv.grid;if(Array.isArray(sv.hot))this.hot=sv.hot.slice(0,8);if(sv.cue!=null)this.cue=sv.cue}
+    this.gm=false;if(sv){if(sv.gm&&sv.bpm){this.bpm=sv.bpm;this.grid=sv.grid||0;this.gm=true}if(Array.isArray(sv.hot))this.hot=sv.hot.slice(0,8);if(sv.cue!=null)this.cue=sv.cue}
     this.el.src=tr.url;this.el.load();this.loop={on:false,s:0,e:0,auto:null,inSet:false};this.slipA=null;this.seekEl(this.cue);
     this.$.ta.textContent=[tr.artist,ana?'':'Siap diputar · menganalisis…'].filter(Boolean).join(' · ');
     this.$.key.textContent=this.key?this.key.cam+' '+this.key.name:'—';
@@ -1217,10 +1296,11 @@ async loadBg(tr,tok){
     this.buf=buf;tr.dur=buf.duration;tr.sr=buf.sampleRate;
     if(this.playing&&!this.S.on&&this.engG){this.engStart('play',this.curRate(),this.curRate(),.002)}else setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
     const info=()=>[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
+    if(tr.ana&&(tr.ana.v||1)<2)tr.ana=null; // analysed by the old beat detector: redo it now that the audio is decoded
     if(!tr.ana){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
       const ana=await ensureAna(tr,buf);if(tok!==this.tok)return;
       if(ana){const sv=this._sv;this.peaks=ana;this.key=ana.key;
-        if(!(sv&&sv.bpm)){this.bpm=ana.bpm;this.grid=ana.grid}
+        if(!this.gm){this.bpm=ana.bpm;this.grid=ana.grid}
         if(!(sv&&sv.cue!=null)&&this.cue===0&&!this.playing&&this.pos()<.05){this.cue=this.grid;this.seek(this.cue)}}}
     this.$.ta.textContent=info();this.$.key.textContent=this.key?this.key.cam+' '+this.key.name:'—';
     this.uiPitch();this.drawOverview();this.drawMarks();renderLib();
@@ -1294,11 +1374,13 @@ ui(){
   btn(q('.brk'),()=>{if(!this.dec()||!this.playing||this.busy())return;ensure();this.engStart('brake',this.curRate(),0,1-Math.exp(-1/(ctx.sampleRate*.38)))},null,'brake'+L);
   btn(q('.spn'),()=>{if(!this.dec()||this.busy())return;ensure();this.engStart('spin',-4.5,0,1-Math.exp(-1/(ctx.sampleRate*.55)))},null,'spin'+L);
   btn(q('.tap'),()=>{if(!this.ld)return;const n=performance.now();this.taps=this.taps.filter(x=>n-x<2500);this.taps.push(n);
-    if(this.taps.length>=4){const iv=(this.taps[this.taps.length-1]-this.taps[0])/(this.taps.length-1);this.bpm=Math.round(60000/iv/this.rate()*10)/10;this.grid=this.pos();this.uiPitch();this.saveMeta()}
+    if(this.taps.length>=4){const iv=(this.taps[this.taps.length-1]-this.taps[0])/(this.taps.length-1);this.bpm=Math.round(60000/iv/this.rate()*10)/10;this.grid=this.normG(this.pos());this.gm=true;this.uiPitch();this.uiGrid();this.drawMarks();this.saveMeta()}
     else toast('Ketuk TAP mengikuti ketukan ('+this.taps.length+'/4)')},null,'tap'+L);
-  btn(q('.hb'),()=>{if(this.bpm){this.bpm/=2;this.uiPitch();this.saveMeta()}},null,'bpmHalf'+L);
-  btn(q('.dbb'),()=>{if(this.bpm){this.bpm*=2;this.uiPitch();this.saveMeta()}},null,'bpmDouble'+L);
-  btn(q('.grd'),()=>{if(!this.ld||!this.bpm)return;const bl=60/this.bpm;this.grid=this.pos()%bl;this.saveMeta();toast('Grid: posisi sekarang jadi ketukan 1')},null,'grid'+L);
+  btn(q('.hb'),()=>this.gridCmd('half'),null,'bpmHalf'+L);
+  btn(q('.dbb'),()=>this.gridCmd('dbl'),null,'bpmDouble'+L);
+  const ge=q('.ged');btn(q('.grd'),()=>{if(!this.ld)return toast('Load lagu dulu');ge.classList.toggle('on');q('.grd').classList.toggle('on',ge.classList.contains('on'));this.uiGrid()},null,'grid'+L);
+  btn(q('.ge-x'),()=>{ge.classList.remove('on');q('.grd').classList.remove('on')});
+  ge.querySelectorAll('[data-g]').forEach(b=>btn(b,()=>this.gridCmd(b.dataset.g)));
   q('.load').addEventListener('click',()=>{loadTarget=this.i;$('#fload').click()});
   const ov=q('.ov');ov.addEventListener('pointerdown',e=>{if(!this.ld)return;const b=ov.getBoundingClientRect();this.seek((e.clientX-b.left)/b.width*this.dur())});
   /* jog: top plate = platter locked to your finger (33⅓ rpm, 1 turn = 1.8 s), outer ring = pitch bend, like a CDJ */
@@ -1478,8 +1560,8 @@ const PL={lists:LS.get('playlists',[]),cur:LS.get('plCur','all'),
   save(){LS.set('playlists',this.lists);LS.set('plCur',this.cur)},
   get(id){return this.lists.find(l=>l.id===id)},
   add(name){const l={id:'p'+Date.now().toString(36),name:name.slice(0,40),keys:[]};this.lists.push(l);this.cur=l.id;this.save();return l}};
-function packAna(a,t){return{v:1,PR:a.PR,bpm:a.bpm,grid:a.grid,key:a.key,dur:t.dur,sr:t.sr,b:a.bands.map(x=>{const u=new Uint8Array(x.length);for(let i=0;i<x.length;i++)u[i]=Math.round(Math.min(1,x[i])*255);return u})}}
-function unpackAna(c){return{PR:c.PR,bpm:c.bpm,grid:c.grid,key:c.key,bands:c.b.map(u=>{const f=new Float32Array(u.length);for(let i=0;i<u.length;i++)f[i]=u[i]/255;return f})}}
+function packAna(a,t){return{v:a.v||1,PR:a.PR,bpm:a.bpm,grid:a.grid,key:a.key,dur:t.dur,sr:t.sr,b:a.bands.map(x=>{const u=new Uint8Array(x.length);for(let i=0;i<x.length;i++)u[i]=Math.round(Math.min(1,x[i])*255);return u})}}
+function unpackAna(c){return{v:c.v||1,PR:c.PR,bpm:c.bpm,grid:c.grid,key:c.key,bands:c.b.map(u=>{const f=new Float32Array(u.length);for(let i=0;i<u.length;i++)f[i]=u[i]/255;return f})}}
 let bufHold={t:null,b:null};
 async function anaBuf(t,buf){const a=await analyze(buf);if(a){t.ana=a;IDB.set('ana_'+tkey(t),packAna(a,t))}return a}
 function ensureAna(t,buf){if(t.ana)return Promise.resolve(t.ana);if(!t.anaP)t.anaP=anaBuf(t,buf).finally(()=>{t.anaP=null;t.anaSt=t.ana?'':'Analisis gagal';renderLibSoon()});return t.anaP}
@@ -1492,7 +1574,7 @@ function queueAna(t){if(t.ana||t.anaP||t.demo||AQ.includes(t))return;t.anaSt='An
 async function aqRun(){if(aqBusy)return;aqBusy=true;
   while(AQ.length){const t=AQ.shift();if(t.ana||t.anaP)continue;
     try{const c=await IDB.get('ana_'+tkey(t));
-      if(c&&c.b){t.ana=unpackAna(c);t.dur=c.dur;t.sr=c.sr;t.anaSt='';renderLibSoon();continue}
+      if(c&&c.b&&(c.v>=2||MOBILE||SAFE||anaSkip.has(tkey(t)))){t.ana=unpackAna(c);t.dur=c.dur;t.sr=c.sr;t.anaSt='';renderLibSoon();continue}
       if(t.fetchP)await t.fetchP.catch(()=>{});if(!t.file){t.anaSt=t.anaSt||'Gagal';continue}
       if(t.ana||t.anaP)continue;
       const key=tkey(t);
