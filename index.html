@@ -119,7 +119,7 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .rb.on{border-color:var(--led);color:var(--led);box-shadow:0 0 14px color-mix(in srgb,var(--led) 60%,transparent),inset 0 0 10px color-mix(in srgb,var(--led) 35%,transparent)}
 .rb.blink{border-color:var(--led);color:var(--led);box-shadow:0 0 14px color-mix(in srgb,var(--led) 60%,transparent),inset 0 0 10px color-mix(in srgb,var(--led) 35%,transparent);animation:bl .9s steps(1) infinite}
 @keyframes bl{50%{border-color:#3a3d44;color:#c9ccd3;box-shadow:none}}
-.ut{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.ut{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.ut .sm{min-height:44px;font-size:15px}.ut [hidden]{display:none!important}
 </style>
 
 <style>
@@ -144,7 +144,7 @@ body.fit .pads{grid-template-columns:repeat(8,minmax(0,1fr))}
 body.fit .pad{height:40px}
 body.fit .pm button{min-height:30px}
 body.fit .rb{width:58px}
-body.fit .ut .sm{min-height:30px}
+body.fit .ut .sm{min-height:40px}
 body.fit #mixer{gap:6px}
 body.fit .strip .knob svg{width:34px;height:34px}
 body.fit .strip .sm{margin:2px 0;min-height:30px}
@@ -179,6 +179,39 @@ body.fit .bfd{padding:4px 9px}
 .ge-r .sm{flex:1 1 auto;min-height:34px;padding:0 8px}
 .ge-n{margin:0;font-size:12px;color:var(--dim)}
 .sm.grd.on{background:var(--dc);color:#111}
+
+/* compact desktop layout for short laptop screens: keeps the scale (and text) readable */
+body.fit.cmp header{padding:3px 8px}
+body.fit.cmp .tb{min-height:30px;padding:0 9px;font-size:14px}
+body.fit.cmp .logo{font-size:17px}
+body.fit.cmp #rig{grid-template-rows:minmax(92px,.3fr) 1fr auto}
+body.fit.cmp .bdy{min-height:206px}
+body.fit.cmp .scr{padding:4px;gap:3px}
+body.fit.cmp .ta{display:none}
+body.fit.cmp .tm small{font-size:11px}body.fit.cmp .tm b{font-size:16px}body.fit.cmp .tm .bpm{font-size:19px}
+body.fit.cmp .ov{height:24px}
+body.fit.cmp .pad{height:34px}
+body.fit.cmp .ut .sm{min-height:34px}
+body.fit.cmp .rb{width:50px}
+body.fit.cmp .lc .sm{font-size:13px}
+body.fit.cmp .strip{display:grid;grid-template-columns:1fr 1fr;justify-items:center;align-content:start;gap:0 2px}
+body.fit.cmp .strip .knob{width:44px}body.fit.cmp .strip .knob svg{width:30px;height:30px}
+body.fit.cmp .strip .knob.col,body.fit.cmp .strip .sm{grid-column:1/-1}
+body.fit.cmp .strip .fcol{grid-column:1/-1}
+body.fit.cmp .mvus{height:96px}
+body.fit.cmp .chf{height:100px}
+body.fit.cmp .mrow .knob svg{width:26px;height:26px}
+body.fit.cmp #bfx{padding:4px 8px}
+body.fit.cmp .bfl{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+body.fit.cmp .bfl button{min-height:28px;flex:0 0 auto}
+body.fit.cmp.fxw .bfl{flex-wrap:wrap}
+body.fit.cmp .bfd{padding:2px 8px}body.fit.cmp .bfd #bfName{font-size:19px}body.fit.cmp .bfd #bfBeat{font-size:24px}
+body.fit.cmp .onb{height:40px}
+/* keyboard shortcut letters on the controls */
+body.kbh [data-kb]{position:relative}
+body.kbh [data-kb]::after{content:attr(data-kb);position:absolute;top:2px;right:3px;font:700 9px/1 'Barlow Condensed',sans-serif;color:#aeb7c4;background:#0b0c0fe6;border:1px solid #3a3f48;border-radius:3px;padding:1px 2px;top:1px;right:1px;pointer-events:none}
+body.kbh .rb[data-kb]::after{top:-2px;right:-2px}
+body.ph [data-kb]::after{display:none}
 body:not(.ph) .vsw{display:none!important}
 body.ph header{padding:4px 6px}
 body.ph claude-header{flex-wrap:nowrap;gap:4px}
@@ -224,6 +257,8 @@ body.ph[data-v=pad] .cdj{display:grid;grid-template-columns:repeat(8,minmax(0,1f
 body.ph[data-v=pad] .scr,body.ph[data-v=pad] .pm,body.ph[data-v=pad] .pads{grid-column:1/-1}
 body.ph[data-v=pad] .jog,body.ph[data-v=pad] .rc .pitch,body.ph[data-v=pad] .rc .bend,body.ph[data-v=pad] .s3,body.ph[data-v=pad] .phase{display:none}
 body.ph[data-v=pad] .rc{display:contents}
+body.ph[data-v=pad] .rc .rng{display:none}
+body.ph .tm small{font-size:11px;letter-spacing:-.2px}body.ph .tm b{font-size:16px}body.ph .tm .bpm{font-size:19px}body.ph .tm em{font-size:11px}
 body.ph[data-v=pad] .rc .sync{min-height:0!important;font-size:13px!important}
 body.ph[data-v=pad] .pm button{min-height:28px;font-size:13px}
 body.ph[data-v=pad] .pads{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
@@ -569,6 +604,8 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <label>Sample rate<select id="cSr"><option value="auto">Otomatis (sesuai perangkat)</option><option value="44100">44,1 kHz</option><option value="48000">48 kHz</option><option value="88200">88,2 kHz</option><option value="96000">96 kHz (high-res)</option></select></label>
   <label>Latensi / buffer<select id="cLat"><option value="interactive">Rendah (responsif)</option><option value="balanced">Seimbang</option><option value="playback">Aman (anti putus di HP lambat)</option></select></label>
   <label>Limiter master (cegah clipping)<input type="checkbox" id="cLim"></label>
+  <h3>Tampilan</h3>
+  <label>Tampilkan huruf shortcut keyboard di tombol<input type="checkbox" id="cKbh"></label>
   <h3>Mixer (DJM)</h3>
   <label>EQ<select id="cEq"><option value="iso">Isolator (putar habis = band mati)</option><option value="eq">EQ (-26 dB sampai +6 dB)</option></select></label>
   <label>Kurva fader channel<select id="cFc"><option value="smooth">Halus</option><option value="linear">Linear</option><option value="sharp">Tajam (cepat penuh)</option></select></label>
@@ -1068,7 +1105,7 @@ const deckHTML=(L,N)=>`
 <div class="ft">
  <button class="rb cue">CUE</button>
  <button class="rb ply blink" aria-label="Play/Pause">${PLAY_SVG}</button>
- <div class="ut"><button class="sm qz on">Q</button><button class="sm vin">VINYL</button><button class="sm sh">SHIFT</button><button class="sm load">LOAD</button><button class="sm tap">TAP</button><button class="sm hb">BPM ½</button><button class="sm dbb">BPM ×2</button><button class="sm grd">GRID</button></div>
+ <div class="ut"><button class="sm qz on">Q</button><button class="sm vin">VINYL</button><button class="sm sh">SHIFT</button><button class="sm load">LOAD</button><button class="sm grd">GRID</button><button class="sm tap" hidden>TAP</button><button class="sm hb" hidden>BPM ½</button><button class="sm dbb" hidden>BPM ×2</button></div>
 </div>
 <div class="ged" role="dialog" aria-label="Pengatur beat grid deck ${N}">
  <div class="ge-h"><b>BEAT GRID</b><span class="ge-bpm">— BPM</span><i class="ge-mode">AUTO</i><button class="sm ge-x" aria-label="Tutup">✕</button></div>
@@ -1546,7 +1583,7 @@ function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
     g.fillStyle=dn?'rgba(255,60,60,.95)':'rgba(255,255,255,.5)';g.fillRect(x,0,dn?2*r:r,6*r);g.fillRect(x,H-6*r,dn?2*r:r,6*r);if(dn){g.fillStyle='rgba(255,255,255,.18)';g.fillRect(x,0,r,H)}}}
   d.hot.forEach((h,i)=>{if(h==null)return;const x=(h-t0)/k;if(x<-10||x>W+10)return;g.fillStyle=HC[i];g.beginPath();g.moveTo(x,0);g.lineTo(x+9*r,0);g.lineTo(x,10*r);g.fill();g.fillRect(x,0,1.5*r,H);
     g.font='700 '+(11*r)+'px "Barlow Condensed",sans-serif';g.fillText('ABCDEFGH'[i],x+3*r,H-3*r)});
-  {const ph=d.phr();if(ph){g.font='700 '+(9*r)+'px "Barlow Condensed",sans-serif';ph.forEach(x=>{const a=(x.s-t0)/k,b=(x.e-t0)/k;if(b<0||a>W)return;g.fillStyle=PHC[x.t];g.fillRect(a,0,b-a,3*r);if(a>=0){g.fillRect(a,0,1.5*r,H*.35);g.fillText(x.t,a+3*r,12*r+ (g.lx?0:0))}})}}
+  {const ph=d.phr();if(ph){g.font='700 '+(9*r)+'px "Barlow Condensed",sans-serif';ph.forEach(x=>{const a=(x.s-t0)/k,b=(x.e-t0)/k;if(b<0||a>W)return;g.fillStyle=PHC[x.t];g.fillRect(a,0,b-a,3*r);if(a>=0){g.fillRect(a,0,1.5*r,H*.35);if(a>(g.lx?250*r:0)&&H>30*r)g.fillText(x.t,a+3*r,H-4*r)}})}}
   d.mem.forEach(m=>{const x=(m.t-t0)/k;if(m.e){const x1=(m.e-t0)/k;if(x1<0||x>W)return;g.fillStyle='rgba(255,90,60,.16)';g.fillRect(x,H-5*r,x1-x,5*r)}if(x<-10||x>W+10)return;g.fillStyle='#ff3b30';g.beginPath();g.moveTo(x-5*r,H);g.lineTo(x+5*r,H);g.lineTo(x,H-8*r);g.fill()});
   const cx=(d.cue-t0)/k;if(cx>=0&&cx<=W){g.fillStyle='#ff8a00';g.beginPath();g.moveTo(cx-6*r,H);g.lineTo(cx+6*r,H);g.lineTo(cx,H-9*r);g.fill()}
   const gh=d.ghost();if(gh!=null){const gx=(gh-t0)/k;g.fillStyle='rgba(194,139,255,.9)';g.fillRect(gx-r,0,2*r,H)}
@@ -1825,7 +1862,7 @@ if(REMOTE){document.body.classList.add('remote');$('#rmt').hidden=false;
 
 /* ---------- settings ---------- */
 $('#cEq').value=cfg.eq;$('#cFc').value=cfg.fcurve;$('#cMic').value=cfg.micLvl;$('#cBoothL').value=cfg.boothLvl;$('#cSpr').value=String(cfg.spr);
-const cfgSave=()=>LS.set('cfg',cfg);
+const cfgSave=()=>LS.set('cfg',cfg);$('#cKbh').checked=cfg.kbHints!==false;$('#cKbh').addEventListener('change',()=>{cfg.kbHints=$('#cKbh').checked;cfgSave();kbHints()});
 $('#cEq').addEventListener('change',()=>{cfg.eq=$('#cEq').value;cfgSave();decks.forEach(d=>d.applyMx())});
 $('#cFc').addEventListener('change',()=>{cfg.fcurve=$('#cFc').value;cfgSave();decks.forEach(d=>d.applyMx())});
 $('#cMic').addEventListener('input',()=>{cfg.micLvl=+$('#cMic').value;cfgSave();if(ctx&&X.mic)M.mic.gain.setTargetAtTime(cfg.micLvl*1.4,ctx.currentTime,.02)});
@@ -1922,6 +1959,12 @@ const KEYS=[ // [code, deck (0/1, -1 = global), action id (MIDI registry, deck l
  ['KeyN',1,'jumpBack'],['KeyM',1,'jumpFwd'],['Comma',1,'loopHalf'],['Period',1,'loopDouble']];
 const KBY={};KEYS.forEach(k=>KBY[k[0]]=k);
 const kbDown=new Map();
+const KLBL={Comma:',',Period:'.',Slash:'/'};
+function kbHints(){const on=cfg.kbHints!==false&&!matchMedia('(pointer:coarse)').matches;document.body.classList.toggle('kbh',on);
+  $$('[data-kb]').forEach(e=>delete e.dataset.kb);if(!on)return;
+  KEYS.forEach(([c,di,id])=>{const d=decks[di];if(!d)return;let e=d.root.querySelector('[data-mid="'+id+d.L+'"]');if(!e&&/^pad\d$/.test(id))e=d.padEls[+id[3]-1];
+    if(e&&!e.dataset.kb)e.dataset.kb=KLBL[c]||c.replace(/^Key|^Digit/,'')});
+  const f=$('#bfOn');if(f)f.dataset.kb='F'}
 function kbFlash(d,id,on){const e=d.root.querySelector('[data-mid="'+id+'"]');if(e)e.classList.toggle('kb',on)}
 function kbTempo(d,dir){if(!d.ld)return;if(d.sync){d.sync=false;d.uiSync()}d.setPitch(d.pitch+dir*.0005/d.range*(d.range>=.5?4:1));toast('Tempo deck '+d.N+': '+(d.pitch*d.range*100).toFixed(2)+'%')}
 document.addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea')||e.metaKey||e.ctrlKey||e.altKey||document.body.classList.contains('remote'))return;
@@ -1946,8 +1989,9 @@ addEventListener('blur',()=>{kbDown.forEach(([d,id])=>{const m=MID[id+d.L];m&&m.
 /* ---------- desktop fit: scale the rig so it fills exactly one screen ---------- */
 function fitRig(){const r=$('#rig'),b=document.body,on=!b.classList.contains('ph')&&!b.classList.contains('remote')&&innerWidth>660;
   b.classList.toggle('fit',on);if(!on){r.style.width=r.style.height=r.style.transform='';return}
-  const hh=$('header').offsetHeight,av=innerHeight-hh;let s=1;b.style.setProperty('--fh',hh+'px');scrollTo(0,0);
-  for(let i=0;i<3;i++){r.style.width=(innerWidth/s)+'px';r.style.height='1px';const need=r.scrollHeight+2;s=Math.min(1,av/need)}
+  const solve=()=>{const hh=$('header').offsetHeight,av=innerHeight-hh;let s=1;b.style.setProperty('--fh',hh+'px');
+    for(let i=0;i<3;i++){r.style.width=(innerWidth/s)+'px';r.style.height='1px';const need=r.scrollHeight+2;s=Math.min(1,av/need)}return{s,av}};
+  scrollTo(0,0);b.classList.remove('cmp');let {s,av}=solve();b.classList.remove('fxw');if(s<.85){b.classList.add('cmp');({s,av}=solve());if(s>=.999){b.classList.add('fxw');({s,av}=solve());if(s<.999){b.classList.remove('fxw');({s,av}=solve())}}}
   r.style.width=(innerWidth/s)+'px';r.style.height=(av/s)+'px';r.style.transform=s<1?'scale('+s+')':'';b.style.setProperty('--fs',s);requestAnimationFrame(sizeCanvases)}
 
 /* ---------- main loop ---------- */
@@ -1973,7 +2017,7 @@ $$('#vsw button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)
 setView(LS.get('view','deck'));phLayout();addEventListener('resize',phLayout);phMq.addEventListener&&phMq.addEventListener('change',phLayout);
 $('#bSplit2').addEventListener('click',()=>{$('#bSplit').click();$('#bSplit2').classList.toggle('on',$('#bSplit').classList.contains('on'))});
 $('#bMidi2').addEventListener('click',()=>{closeLayers();$('#bMidi').click()});
-sizeCanvases();renderLib();requestAnimationFrame(frame);document.fonts&&document.fonts.ready.then(fitRig);
+sizeCanvases();renderLib();kbHints();requestAnimationFrame(frame);document.fonts&&document.fonts.ready.then(fitRig);
 if(window.claude&&window.claude.use)window.claude.use('downloads').then(x=>{dl=x}).catch(()=>{});
 }
 </script>
