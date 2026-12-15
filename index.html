@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Mixdeck DJ</title>
-<meta name="claude:search" content="Aplikasi DJ berbasis web bergaya CDJ dan mixer DJM untuk HP dan desktop: dua deck dengan layar, waveform RGB 3-band, jog wheel dengan scratch vinyl yang mengikuti jari, hot cue, loop presisi, slip, reverse, brake dan backspin, serta mixer isolator EQ dengan Color FX dan 13 Beat FX. Master Tempo dengan time-stretch halus, audio 32-bit float dengan pilihan sample rate hingga 96 kHz dan rekam mix WAV 24-bit. Lagu dimuat dari perangkat atau dari streaming Audius dan Jamendo, dengan analisis otomatis saat import.">
+<meta name="claude:search" content="Aplikasi DJ berbasis web bergaya CDJ dan mixer DJM untuk HP dan desktop, dan HP bisa dipakai sebagai jog wheel remote: dua deck dengan layar, waveform RGB 3-band, jog wheel dengan scratch vinyl yang mengikuti jari, hot cue, loop presisi, slip, reverse, brake dan backspin, serta mixer isolator EQ dengan Color FX dan 13 Beat FX. Master Tempo dengan time-stretch halus, audio 32-bit float dengan pilihan sample rate hingga 96 kHz dan rekam mix WAV 24-bit. Lagu dimuat dari perangkat atau dari streaming Audius dan Jamendo, dengan analisis otomatis saat import.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -40,6 +40,7 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   <button class="tb" id="bSplit">Split cue</button>
   <button class="tb" id="bSet">Audio</button>
   <button class="tb" id="bMidi">MIDI</button>
+  <button class="tb" id="bRmt">HP Jog</button>
   <button class="tb" id="bHelp" aria-label="Bantuan">?</button>
 </claude-header></header>
 <div class="hint">Putar HP ke landscape untuk tampilan dua deck dan mixer berdampingan.</div>
@@ -216,6 +217,34 @@ body.ph.pt #rig{grid-template-columns:minmax(0,1fr);gap:6px;padding:6px}
 body.ph.pt[data-v=deck] .cdj{height:min(122vw,600px)}
 body.ph.pt:not([data-v=mix]) .strips,body.ph.pt:not([data-v=mix]) .mcen{display:none}
 body.ph.pt[data-v=fx] #mixer{display:none}
+.rq{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:600px){.rq{grid-template-columns:minmax(0,1fr)}}
+#rQr{width:200px;height:200px;background:#fff;border-radius:10px;padding:8px;display:grid;place-items:center;color:#111;font-size:13px;text-align:center}
+#rQr svg{width:100%;height:100%}
+#rLink{flex:1 1 200px;min-height:40px;border-radius:9px;border:1px solid var(--ln);background:var(--well);color:var(--ink);padding:0 10px;font-size:14px}
+body.ph #bRmt{display:none}
+body.remote header,body.remote main,body.remote .hint{display:none!important}
+body.remote{overflow:hidden}
+#rmt{position:fixed;inset:0;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:6px;padding:8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));background:var(--bg);--dc:var(--A)}
+#rmt[hidden]{display:none}
+#rmt.d1{--dc:var(--B)}
+.rh{display:flex;align-items:center;gap:8px}.rh .logo{font-size:17px;margin-right:0}
+.rh .seg button{min-height:38px;padding:0 12px;font-size:15px}
+#rSt{margin-left:auto;font:600 13px 'Barlow Condensed';color:var(--dim);text-align:right}
+#rSt.ok{color:var(--go)}
+.rinfo{display:flex;gap:10px;align-items:baseline;background:var(--well);border-radius:8px;padding:5px 10px;border:1px solid #30343c}
+.rinfo b{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rTm,#rBpm{font:700 17px 'Barlow Condensed'}#rBpm{color:#ffc36b}
+.rbody{display:grid;grid-template-columns:72px minmax(0,1fr) 60px;grid-template-rows:minmax(0,1fr);gap:8px;min-height:0}
+@media(orientation:portrait){.rbody{grid-template-columns:64px minmax(0,1fr) 52px}}
+.rl,.rr{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:0}
+.rl .rb{width:64px}.rl .sm,.rr .sm{width:100%;min-height:40px}
+.rr .fader{flex:1;width:26px;min-height:80px}
+#rPv{font:700 14px 'Barlow Condensed'}
+#rmt #rJog{grid-area:auto!important}#rmt .rb{width:64px!important;height:auto!important;aspect-ratio:1;grid-area:auto!important}
+#rJog{width:100%;height:100%;padding:0;background:none;box-shadow:none;container-type:size;display:grid;place-items:center;border-radius:0}
+#rJog .jt{width:calc(min(100cqw,100cqh)*.86);height:auto;aspect-ratio:1;box-shadow:0 0 0 calc(min(100cqw,100cqh)*.065) #4b5058,0 0 0 calc(min(100cqw,100cqh)*.07) #08090b,inset 0 0 0 2px #000,inset 0 0 26px #000}
+#rJog.act .jt{box-shadow:0 0 0 calc(min(100cqw,100cqh)*.065) #4b5058,0 0 0 calc(min(100cqw,100cqh)*.07) var(--dc),inset 0 0 0 3px var(--dc),inset 0 0 26px #000}
 </style>
 <main id="rig">
   <section class="cdj" id="dA"></section>
@@ -415,6 +444,25 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
     <p class="note">Lisensi berbeda di tiap lagu. Untuk acara publik, rekaman yang diunggah atau pemakaian komersial, cek dulu syarat lisensinya di halaman lagu.</p>
   </div>
 </div></div>
+
+<div class="layer" id="rmtl"><div class="sheet">
+  <div class="sh"><h2>HP sebagai jog wheel</h2><button class="tb x">Tutup</button></div>
+  <div class="rq"><div id="rQr" aria-label="QR code untuk HP"></div><div>
+    <ol class="steps"><li>Sambungkan HP ke WiFi yang sama dengan laptop ini.</li><li>Scan QR dengan kamera HP, atau buka link di bawah di browser HP.</li><li>Di HP, pilih DECK 1 atau DECK 2. Satu HP per deck, bisa dua HP sekaligus.</li></ol>
+    <div class="sh"><input id="rLink" readonly aria-label="Link remote"><button class="tb" id="rCopy">Salin link</button></div>
+    <p id="rHostSt" class="note">Menyiapkan…</p></div></div>
+  <p class="note">Gerakan jog dikirim langsung dari HP ke laptop (WebRTC). Server PeerJS gratis hanya dipakai untuk mempertemukan kedua perangkat. Fitur ini butuh internet dan hanya jalan kalau Mixdeck dibuka dari hosting sendiri (misalnya GitHub Pages), bukan di dalam Claude.</p>
+</div></div>
+
+<div id="rmt" hidden>
+  <div class="rh"><b class="logo">MIX<b>D</b><i>ECK</i></b><div class="seg" id="rDeck"><button data-d="0" class="on">DECK 1</button><button data-d="1">DECK 2</button></div><span id="rSt">Menyambung…</span></div>
+  <div class="rinfo"><b id="rTt">—</b><span id="rTm">0:00</span><span id="rBpm">—</span></div>
+  <div class="rbody">
+    <div class="rl"><button class="rb cue" id="rCue">CUE</button><button class="rb ply" id="rPly" aria-label="Play/Pause"></button><button class="sm" id="rVin">VINYL</button></div>
+    <div class="jog" id="rJog" aria-label="Jog wheel remote"><div class="jt"><div class="jd"><div class="ind" id="rInd"></div><div><span id="rN">1</span><small id="rJm">CDJ</small></div></div></div></div>
+    <div class="rr"><button class="sm sync" id="rSync">SYNC</button><div class="fader v" id="rPitch"><i></i></div><span id="rPv">0.00%</span></div>
+  </div>
+</div>
 
 <div class="layer" id="setl"><div class="sheet set">
   <div class="sh"><h2>Kualitas audio</h2><button class="tb x">Tutup</button></div>
@@ -721,7 +769,7 @@ function applyMaster(){if(!ctx)return;const t=ctx.currentTime;
 function applyXF(){if(!ctx)return;const p=(X.xf+1)/2;let a,b;
   if(X.sharp){a=p<.92?1:(1-p)/.08;b=p>.08?1:p/.08}else{a=Math.cos(p*Math.PI/2);b=Math.sin(p*Math.PI/2)}
   X.ga=a;X.gb=b;const t=ctx.currentTime;decks[0].xf.gain.setTargetAtTime(a,t,.004);decks[1].xf.gain.setTargetAtTime(b,t,.004)}
-const unlock=()=>{ensure()};
+const unlock=()=>{if(!document.body.classList.contains('remote'))ensure()};
 ['pointerup','touchend','click','keydown'].forEach(n=>document.addEventListener(n,unlock,true));
 function updStat(){const s=$('#stat');if(!ctx){return}
   const ol=ctx.outputLatency||0,bl=ctx.baseLatency||0;
@@ -807,6 +855,21 @@ function bfxUIOnly(){$('#bfName').textContent=BFL.find(x=>x[0]===BS.fx)[1].toUpp
   $$('#bfList button').forEach(b=>b.classList.toggle('on',b.dataset.k===BS.fx));$$('#bfChs button').forEach(b=>b.classList.toggle('on',b.dataset.ch===BS.ch))}
 
 /* ---------- deck ---------- */
+/* shared jog gesture: finger angle -> platter travel (hd, s), hand speed (hv) and ring speed (om) */
+function attachJog(jog,h){let j=null;const SPR=1.8;
+  jog.addEventListener('pointerdown',e=>{e.preventDefault();if(j)return;
+    const b=jog.querySelector('.jt').getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2,rr=Math.hypot(e.clientX-cx,e.clientY-cy)/(b.width/2);
+    if(!h.down(rr>.97))return;try{jog.setPointerCapture(e.pointerId)}catch(_){}
+    j={id:e.pointerId,cx,cy,a:Math.atan2(e.clientY-cy,e.clientX-cx),acc:0,lhd:0,t:e.timeStamp,hv:0,om:0}});
+  jog.addEventListener('pointermove',e=>{if(!j||e.pointerId!==j.id)return;
+    const evs=e.getCoalescedEvents&&e.getCoalescedEvents().length?e.getCoalescedEvents():[e];
+    for(const ev of evs){const a=Math.atan2(ev.clientY-j.cy,ev.clientX-j.cx);let da=a-j.a;if(da>Math.PI)da-=2*Math.PI;if(da<-Math.PI)da+=2*Math.PI;j.a=a;j.acc+=da;
+      const dt=Math.max(.002,(ev.timeStamp-j.t)/1000);j.t=ev.timeStamp;
+      const hd=j.acc/(2*Math.PI)*SPR,iv=(hd-j.lhd)/dt;j.lhd=hd;j.hv+=(clamp(iv,-24,24)-j.hv)*Math.min(1,dt/.012);
+      j.om+=(da/dt-j.om)*Math.min(1,dt/.03)}
+    h.move(j.lhd,j.hv,j.om,j.acc)});
+  const end=e=>{if(!j||e.pointerId!==j.id)return;j=null;h.up()};
+  jog.addEventListener('pointerup',end);jog.addEventListener('pointercancel',end)}
 const PLAY_SVG='<svg viewBox="0 0 26 20"><path d="M1 1l11 9-11 9z"/><path d="M15 1h4v18h-4zM21 1h4v18h-4z"/></svg>';
 const deckHTML=(L,N)=>`
 <div class="scr">
@@ -1172,31 +1235,23 @@ ui(){
   q('.load').addEventListener('click',()=>{loadTarget=this.i;$('#fload').click()});
   const ov=q('.ov');ov.addEventListener('pointerdown',e=>{if(!this.ld)return;const b=ov.getBoundingClientRect();this.seek((e.clientX-b.left)/b.width*this.dur())});
   /* jog: top plate = platter locked to your finger (33⅓ rpm, 1 turn = 1.8 s), outer ring = pitch bend, like a CDJ */
-  const jog=this.$.jog,SPR=1.8;
-  jog.addEventListener('pointerdown',e=>{if(!this.dec())return;ensure();e.preventDefault();try{jog.setPointerCapture(e.pointerId)}catch(_){}
-    if(this.jg||this.busy()&&!['scr','rel'].includes(this.S.mode))return;
-    const b=jog.querySelector('.jt').getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2,rr=Math.hypot(e.clientX-cx,e.clientY-cy)/(b.width/2);
-    const ring=rr>.97,scratch=!ring&&(this.vinyl||!this.playing);
-    this.jg={id:e.pointerId,cx,cy,a:Math.atan2(e.clientY-cy,e.clientX-cx),acc:0,lhd:0,t:e.timeStamp,hv:0,om:0,scratch};jog.classList.add('act');
-    if(scratch){if(this.playing)this.slipBegin();this.engStart('scr',this.S.on?undefined:(this.playing?this.curRate():0),0,.01);this.ep({t:'touch'})}});
-  jog.addEventListener('pointermove',e=>{const j=this.jg;if(!j||e.pointerId!==j.id)return;
-    const evs=e.getCoalescedEvents&&e.getCoalescedEvents().length?e.getCoalescedEvents():[e];
-    for(const ev of evs){const a=Math.atan2(ev.clientY-j.cy,ev.clientX-j.cx);let da=a-j.a;if(da>Math.PI)da-=2*Math.PI;if(da<-Math.PI)da+=2*Math.PI;j.a=a;j.acc+=da;
-      const dt=Math.max(.002,(ev.timeStamp-j.t)/1000);j.t=ev.timeStamp;
-      if(j.scratch){const hd=j.acc/(2*Math.PI)*SPR,iv=(hd-j.lhd)/dt;j.lhd=hd;j.hv+=(clamp(iv,-24,24)-j.hv)*Math.min(1,dt/.012)}
-      else j.om+=(da/dt-j.om)*Math.min(1,dt/.03)}
-    if(j.scratch)this.ep({t:'hand',hd:j.lhd,hv:j.hv});
-    else{this.nudge=1+clamp(j.om/(2*Math.PI)*SPR*.5,-.6,.6);this.applyRate();clearTimeout(this.nT);this.nT=setTimeout(()=>{if(this.jg)this.jg.om=0;this.nudge=1;this.applyRate()},70)}});
-  const end=e=>{const j=this.jg;if(!j||e.pointerId!==j.id)return;this.jg=null;jog.classList.remove('act');
-    if(!j.scratch){this.nudge=1;this.applyRate();return}
-    if(!this.playing){this.engStop(false);return}
-    const g=this.slipA?this.slipEnd():null;
-    if(g!=null){this.S.p=g;this.S.rt=performance.now();this.ep([{t:'p',p:g},{t:'mot',mode:'rel',v:this.curRate(),tv:this.curRate(),k:.004}])}
-    else this.ep({t:'mot',mode:'rel',tv:this.curRate(),k:this.relK()});
-    this.S.mode='rel'};
-  jog.addEventListener('pointerup',end);jog.addEventListener('pointercancel',end);
+  attachJog(this.$.jog,{down:r=>this.jogDown(r),move:(hd,hv,om)=>this.jogMove(hd,hv,om),up:()=>this.jogUp()});
   this.renderPads();this.uiPitch();this.uiLoop();this.uiPlay();
 }
+jogDown(ring){if(!this.dec())return false;ensure();if(this.jg||this.busy()&&!['scr','rel'].includes(this.S.mode))return false;
+  const scratch=!ring&&(this.vinyl||!this.playing);this.jg={scratch};this.$.jog.classList.add('act');
+  if(scratch){if(this.playing)this.slipBegin();this.engStart('scr',this.S.on?undefined:(this.playing?this.curRate():0),0,.01);this.ep({t:'touch'})}return true}
+jogMove(hd,hv,om){const j=this.jg;if(!j)return;
+  if(j.scratch)this.ep({t:'hand',hd,hv});
+  else{this.nudge=1+clamp(om/(2*Math.PI)*1.8*.5,-.6,.6);this.applyRate();clearTimeout(this.nT);this.nT=setTimeout(()=>{this.nudge=1;this.applyRate()},70)}}
+jogUp(){const j=this.jg;if(!j)return;this.jg=null;this.$.jog.classList.remove('act');
+  if(!j.scratch){this.nudge=1;this.applyRate();return}
+  if(!this.playing){this.engStop(false);return}
+  const g=this.slipA?this.slipEnd():null;
+  if(g!=null){this.S.p=g;this.S.rt=performance.now();this.ep([{t:'p',p:g},{t:'mot',mode:'rel',v:this.curRate(),tv:this.curRate(),k:.004}])}
+  else this.ep({t:'mot',mode:'rel',tv:this.curRate(),k:this.relK()});
+  this.S.mode='rel'}
+setVinyl(v){this.vinyl=v;this.root.querySelector('.vin').classList.toggle('on',v);this.flag('fvi',v);this.$.jm.textContent=v?'VINYL':'CDJ'}
 tick(now,fno){
   if(!this.ld)return;let t=this.pos();const L=this.loop;
   if(L.on&&!this.S.on&&!this.bl&&L.e>L.s&&t>=L.e-.004){const nt=L.s+Math.max(0,(t-L.e)%(L.e-L.s));this.seekEl(nt);t=nt}
@@ -1338,6 +1393,70 @@ $('#sUrlGo').addEventListener('click',()=>{const v=$('#sUrl').value.trim();let u
   const nm=decodeURIComponent(u.pathname.split('/').pop()||u.hostname).replace(/\.[^.]+$/,'')||'Lagu dari link';
   const t=addRemote({key:'url_'+u.href,name:nm,artist:u.hostname,url:u.href});$('#sUrl').value='';
   t.fetchP&&t.fetchP.then(()=>toast('“'+nm+'” siap di Pustaka'),()=>toast(netMsg))});
+
+
+/* ---------- phone as remote jog wheel (PeerJS / WebRTC) ---------- */
+const REMOTE=/^#remote-[A-Za-z0-9-]+$/.test(location.hash)?location.hash.slice(8):null;
+function loadJs(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));document.head.append(s)})}
+let peerLib=null;function needPeer(){return peerLib||(peerLib=window.Peer?Promise.resolve():loadJs('https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'))}
+const peerOpts=()=>Object.assign({debug:0},window.MIXDECK_PEER||{});
+const RH={peer:null,conns:new Set(),iv:0};
+function hostState(){return{t:'st',d:decks.map(d=>({n:d.track?d.track.name:'',p:+d.pos().toFixed(3),r:+d.curRate().toFixed(4),pl:d.playing,vi:d.vinyl,sy:d.sync,pi:+d.pitch.toFixed(4),pv:d.$.pv.textContent,bpm:d.bpm?d.bpmEff().toFixed(1):'',cue:d.$.cue.classList.contains('on')}))}}
+function hostUi(){const n=RH.conns.size;$('#rHostSt').textContent=RH.peer&&RH.peer.open?(n?n+' HP tersambung. Siap dipakai.':'Menunggu HP tersambung…'):$('#rHostSt').textContent}
+async function hostStart(){if(RH.peer&&!RH.peer.destroyed){hostUi();return}
+  $('#rHostSt').textContent='Menyiapkan koneksi…';$('#rQr').textContent='Memuat QR…';
+  try{await needPeer();await (window.qrcode?0:loadJs('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'))}
+  catch(e){$('#rHostSt').textContent='Tidak bisa memuat komponen koneksi. Cek internet, dan pastikan Mixdeck dibuka dari hosting sendiri (bukan di dalam Claude).';$('#rQr').textContent='—';return}
+  let id=LS.get('rmtId',null);if(!id){id='mixdeck-'+Math.random().toString(36).slice(2,10);LS.set('rmtId',id)}
+  const pr=RH.peer=new Peer(id,peerOpts());
+  pr.on('open',()=>{const url=location.href.split('#')[0]+'#remote-'+id;$('#rLink').value=url;
+    try{const q=qrcode(0,'M');q.addData(url);q.make();$('#rQr').innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true})}catch(e){$('#rQr').textContent='QR gagal dibuat, pakai link.'}
+    hostUi()});
+  pr.on('connection',c=>{c.on('open',()=>{RH.conns.add(c);hostUi();c.send(hostState())});
+    c.on('data',m=>hostMsg(c,m));const bye=()=>{RH.conns.delete(c);decks.forEach(d=>{if(d.jgBy===c){d.jgBy=null;d.jogUp()}});hostUi()};c.on('close',bye);c.on('error',bye)});
+  pr.on('disconnected',()=>{try{pr.reconnect()}catch(e){}});
+  pr.on('error',e=>{if(e.type==='unavailable-id'){LS.set('rmtId',null);pr.destroy();RH.peer=null;hostStart();return}
+    $('#rHostSt').textContent='Koneksi gagal ('+e.type+'). Cek internet lalu buka menu ini lagi.'});
+  if(!RH.iv)RH.iv=setInterval(()=>{if(!RH.conns.size)return;const st=hostState();RH.conns.forEach(c=>{try{c.send(st)}catch(e){}})},50)}
+function hostMsg(c,m){if(!m||typeof m!=='object')return;const d=decks[m.d===1?1:0];
+  switch(m.t){
+    case'jd':if(d.jogDown(!!m.ring))d.jgBy=c;break;
+    case'jm':if(d.jgBy===c)d.jogMove(+m.hd||0,+m.hv||0,+m.om||0);break;
+    case'ju':if(d.jgBy===c){d.jgBy=null;d.jogUp()}break;
+    case'b':ensure();
+      if(m.k==='play')d.togglePlay();else if(m.k==='cue')d.cueDown();else if(m.k==='cueup')d.cueUp();else if(m.k==='sync')d.toggleSync();
+      else if(m.k==='vinyl')d.setVinyl(!d.vinyl);else if(m.k==='pitch'){d.sync=false;d.uiSync();d.setPitch(clamp(+m.v||0,-1,1))}break}}
+$('#bRmt').addEventListener('click',()=>{openLayer('rmtl');hostStart()});
+$('#rCopy').addEventListener('click',()=>{const v=$('#rLink').value;if(!v)return;navigator.clipboard&&navigator.clipboard.writeText(v).then(()=>toast('Link disalin'),()=>toast('Salin manual dari kolom link'))});
+/* remote (phone) side */
+if(REMOTE){document.body.classList.add('remote');$('#rmt').hidden=false;
+  const R={peer:null,conn:null,d:0,st:null,at:0,touch:false};$('#rPly').innerHTML=PLAY_SVG;
+  const send=m=>{if(R.conn&&R.conn.open){m.d=R.d;try{R.conn.send(m)}catch(e){}}};
+  const stat=(t,ok)=>{$('#rSt').textContent=t;$('#rSt').classList.toggle('ok',!!ok)};
+  const pf=fader($('#rPitch'),{min:-1,max:1,def:0,val:0,inv:true,center:true,fine:.5,on:v=>send({t:'b',k:'pitch',v})});
+  const selDeck=i=>{if(R.touch)return;R.d=i;$$('#rDeck button').forEach(b=>b.classList.toggle('on',+b.dataset.d===i));$('#rmt').classList.toggle('d1',i===1);$('#rN').textContent=i+1;render()};
+  $$('#rDeck button').forEach(b=>b.addEventListener('click',()=>selDeck(+b.dataset.d)));
+  btn($('#rCue'),()=>send({t:'b',k:'cue'}),()=>send({t:'b',k:'cueup'}));
+  btn($('#rPly'),()=>send({t:'b',k:'play'}));btn($('#rSync'),()=>send({t:'b',k:'sync'}));btn($('#rVin'),()=>send({t:'b',k:'vinyl'}));
+  attachJog($('#rJog'),{down:ring=>{if(!(R.conn&&R.conn.open))return false;R.touch=true;$('#rJog').classList.add('act');send({t:'jd',ring});return true},
+    move:(hd,hv,om)=>send({t:'jm',hd:+hd.toFixed(5),hv:+hv.toFixed(4),om:+om.toFixed(3)}),
+    up:()=>{R.touch=false;$('#rJog').classList.remove('act');send({t:'ju'})}});
+  function render(){const s=R.st&&R.st.d[R.d];if(!s){$('#rTt').textContent='—';return}
+    $('#rTt').textContent=s.n||'Belum ada lagu';$('#rBpm').textContent=s.bpm?s.bpm+' BPM':'—';$('#rPv').textContent=s.pv;
+    $('#rPly').classList.toggle('on',s.pl);$('#rCue').classList.toggle('on',s.cue);$('#rSync').classList.toggle('on',s.sy);$('#rVin').classList.toggle('on',s.vi);$('#rJm').textContent=s.vi?'VINYL':'CDJ';
+    if(Math.abs(pf.get()-s.pi)>.004&&!$('#rPitch').matches(':active'))pf.set(s.pi,true)}
+  (function spin(){const s=R.st&&R.st.d[R.d];if(s){const t=s.p+(s.pl&&!R.touch?(performance.now()-R.at)/1000*s.r:0);$('#rInd').style.transform='rotate('+((t/1.8*360)%360).toFixed(1)+'deg)';$('#rTm').textContent=fmt2(Math.max(0,t))}requestAnimationFrame(spin)})();
+  let wl=null;const wake=()=>{if(!wl&&navigator.wakeLock)navigator.wakeLock.request('screen').then(x=>{wl=x;x.addEventListener('release',()=>{wl=null})}).catch(()=>{})};
+  document.addEventListener('pointerdown',wake,true);
+  const connect=()=>{stat('Menyambung ke laptop…');
+    const go=()=>{const c=R.conn=R.peer.connect(REMOTE,{serialization:'json',reliable:true});
+      c.on('open',()=>stat('Tersambung',true));c.on('data',m=>{if(m&&m.t==='st'){R.st=m;R.at=performance.now();render()}});
+      const lost=()=>{if(R.conn!==c)return;R.conn=null;stat('Terputus. Menyambung lagi…');setTimeout(go,1500)};c.on('close',lost);c.on('error',lost)};
+    if(R.peer&&R.peer.open)return go();
+    R.peer=new Peer(peerOpts());R.peer.on('open',go);
+    R.peer.on('error',e=>{if(e.type==='peer-unavailable'){stat('Laptop tidak ditemukan. Buka menu HP Jog di laptop.');setTimeout(()=>R.peer&&R.peer.open&&go(),2500)}else stat('Koneksi gagal ('+e.type+')')});
+    R.peer.on('disconnected',()=>{try{R.peer.reconnect()}catch(e){}})};
+  needPeer().then(connect,()=>stat('Tidak bisa memuat komponen koneksi. Cek internet.'))}
 
 /* ---------- settings ---------- */
 $('#cRel').value=cfg.rel;$('#cRel').addEventListener('change',()=>{cfg.rel=$('#cRel').value;LS.set('cfg',cfg)});$('#cSr').value=cfg.sr;$('#cLat').value=cfg.lat;$('#cLim').checked=cfg.lim;$('#cRec').value=cfg.rec;
