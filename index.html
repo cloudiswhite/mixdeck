@@ -115,7 +115,7 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .rb svg{width:26px;height:20px;fill:currentColor}
 .rb.cue{--led:var(--cue)}.rb.ply{--led:var(--go)}
 .rb.on{border-color:var(--led);color:var(--led);box-shadow:0 0 14px color-mix(in srgb,var(--led) 60%,transparent),inset 0 0 10px color-mix(in srgb,var(--led) 35%,transparent)}
-.rb.blink{animation:bl 1s steps(1) infinite}
+.rb.blink{border-color:var(--led);color:var(--led);box-shadow:0 0 14px color-mix(in srgb,var(--led) 60%,transparent),inset 0 0 10px color-mix(in srgb,var(--led) 35%,transparent);animation:bl .9s steps(1) infinite}
 @keyframes bl{50%{border-color:#3a3d44;color:#c9ccd3;box-shadow:none}}
 .ut{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 </style>
@@ -1700,7 +1700,7 @@ if(REMOTE){document.body.classList.add('remote');$('#rmt').hidden=false;
   const follow=(id,v)=>{const c=MC[id];if(c&&performance.now()-c.t>600&&Math.abs(c.ctl.get()-v)>.004)c.ctl.set(v,true)};
   function render(){if(!R.st)return;R.st.d.forEach((s,i)=>{const o=D[i];if(!o||!s)return;const q=o.q;
     q('.rTt').textContent=s.n||'Belum ada lagu';q('.rBpm').textContent=s.bpm?s.bpm+' BPM':'—';q('.rPv').textContent=s.pv;
-    q('.rb.ply').classList.toggle('on',s.pl);q('.rb.cue').classList.toggle('on',s.cue);q('[data-k=sync]').classList.toggle('on',s.sy);q('[data-k=vinyl]').classList.toggle('on',s.vi);q('.rJm').textContent=s.vi?'VINYL':'CDJ';
+    q('.rb.ply').classList.toggle('on',s.pl);q('.rb.ply').classList.toggle('blink',!s.pl&&!!s.n);q('.rb.cue').classList.toggle('on',s.cue);q('[data-k=sync]').classList.toggle('on',s.sy);q('[data-k=vinyl]').classList.toggle('on',s.vi);q('.rJm').textContent=s.vi?'VINYL':'CDJ';
     if(performance.now()-(o.pt||0)>600&&Math.abs(o.pf.get()-s.pi)>.004)o.pf.set(s.pi,true);
     const L='AB'[i];if(s.mx)MXK.forEach((k,j)=>follow((k==='fader'?'vol':k)+L,s.mx[j]))});
     if(R.st.xf!=null)follow('xfader',R.st.xf)}
