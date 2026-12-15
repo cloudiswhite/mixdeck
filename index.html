@@ -124,7 +124,8 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 /* ---------- phone layout: no page scroll in landscape, one task per view ---------- */
 
 /* ---------- desktop: whole rig fits one screen (scaled when the window is short) ---------- */
-body.fit{overflow:hidden}
+html:has(body.fit),body.fit{overflow:hidden;overscroll-behavior:none;height:100%}
+body.fit #rig{position:fixed;left:0;top:var(--fh,53px)}
 body.fit #rig{max-width:none;margin:0;transform-origin:0 0;grid-template-rows:minmax(124px,.34fr) 1fr auto;overflow:hidden;gap:7px;padding:7px}
 body.fit #wv{height:auto;min-height:0}
 body.fit #wvc{position:absolute;inset:0}
@@ -1797,7 +1798,7 @@ addEventListener('blur',()=>{kbDown.forEach(([d,id])=>{const m=MID[id+d.L];m&&m.
 /* ---------- desktop fit: scale the rig so it fills exactly one screen ---------- */
 function fitRig(){const r=$('#rig'),b=document.body,on=!b.classList.contains('ph')&&!b.classList.contains('remote')&&innerWidth>660;
   b.classList.toggle('fit',on);if(!on){r.style.width=r.style.height=r.style.transform='';return}
-  const av=innerHeight-$('header').offsetHeight;let s=1;
+  const hh=$('header').offsetHeight,av=innerHeight-hh;let s=1;b.style.setProperty('--fh',hh+'px');scrollTo(0,0);
   for(let i=0;i<3;i++){r.style.width=(innerWidth/s)+'px';r.style.height='1px';const need=r.scrollHeight+2;s=Math.min(1,av/need)}
   r.style.width=(innerWidth/s)+'px';r.style.height=(av/s)+'px';r.style.transform=s<1?'scale('+s+')':'';b.style.setProperty('--fs',s);requestAnimationFrame(sizeCanvases)}
 
