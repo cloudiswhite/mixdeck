@@ -684,8 +684,14 @@ let ctx=null;const M={};
 const X={xf:0,sharp:false,master:.85,cuemix:.5,hp:.8,smp:.8,split:false,color:'filter',cprm:.5};
 const decks=[];
 function mono(){const g=ctx.createGain();g.channelCount=1;g.channelCountMode='explicit';g.channelInterpretation='speakers';return g}
+/* iPhone: Web Audio obeys the ring/silent switch unless the page plays a media element too.
+   Keep a silent <audio> looping (and ask for the 'playback' audio session) so sound always comes out, like a music app. */
+let keepEl=null;
+function keepAlive(){try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}
+  if(!ctx)return;if(!keepEl){const b=ctx.createBuffer(2,Math.round(ctx.sampleRate*.5),ctx.sampleRate);keepEl=new Audio();keepEl.loop=true;keepEl.setAttribute('playsinline','');keepEl.src=URL.createObjectURL(wav24(b))}
+  if(keepEl.paused)keepEl.play().catch(()=>{})}
 function ensure(){
-  if(ctx){if(ctx.state!=='running')ctx.resume().catch(()=>{});return ctx}
+  if(ctx){if(ctx.state!=='running')ctx.resume().catch(()=>{});keepAlive();return ctx}
   const AC=window.AudioContext||window.webkitAudioContext,o={latencyHint:cfg.lat};if(cfg.sr!=='auto')o.sampleRate=+cfg.sr;
   try{ctx=new AC(o)}catch(e){ctx=new AC({latencyHint:cfg.lat})}
   const g=()=>ctx.createGain();
@@ -698,7 +704,7 @@ function ensure(){
   M.monoM=mono();M.monoH=mono();M.merge=ctx.createChannelMerger(2);M.hpCue=g();M.hpMain=g();M.hpLvl=g();
   M.monoM.connect(M.merge,0,1);M.cue.connect(M.hpCue);M.hpCue.connect(M.hpLvl);M.hpMain.connect(M.hpLvl);M.hpLvl.connect(M.monoH);M.monoH.connect(M.merge,0,0);
   limRoute();route();decks.forEach(d=>d.build());BF.build();applyMaster();applyXF();makeSamples();
-  if(ctx.state!=='running')ctx.resume().catch(()=>{});
+  if(ctx.state!=='running')ctx.resume().catch(()=>{});keepAlive();
   updStat();return ctx;
 }
 function limRoute(){if(!ctx)return;try{M.vol.disconnect()}catch(e){}M.vol.connect(cfg.lim?M.lim:M.out)}
