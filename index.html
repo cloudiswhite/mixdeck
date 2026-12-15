@@ -34,6 +34,7 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 </style>
 <header><claude-header>
   <div class="logo">MIX<b>D</b><i>ECK</i><small>PRO</small></div>
+  <div class="seg vsw" id="vsw" role="tablist" aria-label="Tampilan"><button data-v="deck" class="on">DECK</button><button data-v="pad">PAD</button><button data-v="mix">MIXER</button><button data-v="fx">FX</button></div>
   <button class="tb" id="bLib">Pustaka</button>
   <button class="tb rec" id="bRec">● Rekam</button>
   <button class="tb" id="bSplit">Split cue</button>
@@ -116,6 +117,105 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .rb.blink{animation:bl 1s steps(1) infinite}
 @keyframes bl{50%{border-color:#3a3d44;color:#c9ccd3;box-shadow:none}}
 .ut{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+</style>
+
+<style>
+/* ---------- phone layout: no page scroll in landscape, one task per view ---------- */
+.vsw{display:none}
+body.ph header{padding:4px 6px}
+body.ph claude-header{flex-wrap:nowrap;gap:4px}
+body.ph .logo{font-size:17px;margin-right:6px}body.ph .logo small{display:none}
+body.ph .vsw{display:flex;margin-right:auto}
+body.ph .vsw button{min-height:34px;padding:0 9px;font-size:14px}
+body.ph .tb{min-height:34px;padding:0 9px;font-size:14px}
+body.ph #bSplit,body.ph #bMidi{display:none}
+body.ph .tb{white-space:nowrap}
+body.ph.pt claude-header{flex-wrap:wrap}body.ph.pt .logo{margin-right:auto}body.ph.pt .vsw{order:9;width:100%;margin:2px 0 0}body.ph.pt .vsw button{flex:1}body.ph.pt .hint{display:none}
+body.ph.ls{overflow:hidden}body.ph.ls .hint{display:none}
+body.ph.ls #rig{height:calc(100dvh - var(--hh,44px));grid-template-columns:minmax(0,1fr) 132px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:5px;padding:5px calc(5px + env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) calc(5px + env(safe-area-inset-left));max-width:none}
+body.ph .cdj,body.ph #mixer,body.ph #bfx{padding:6px;gap:5px;border-radius:12px;min-height:0;overflow:hidden}
+body.ph .scr{padding:4px;gap:3px;border-width:1px}
+body.ph .s1{gap:6px}body.ph .dn{font-size:13px;padding:0 5px}body.ph .tt{font-size:14px;line-height:1.2}body.ph .ta{font-size:12px;line-height:1.2}body.ph .key{font-size:14px}
+body.ph .zw{height:clamp(30px,11vh,64px)}
+body.ph .ov{height:14px}body.ph .phase{height:5px}
+body.ph .s3{gap:3px}body.ph .tm{padding:0 4px;display:flex;align-items:baseline;gap:4px;overflow:hidden}body.ph .tm small{font-size:12px;line-height:1;flex:none}body.ph .tm b{font-size:16px;line-height:1.1}body.ph .tm .bpm{font-size:18px}
+body.ph .s4{display:none}
+body.ph .bdy,body.ph .ft,body.ph .ut,body.ph .lc{display:contents}
+/* DECK view: CUE/PLAY beside a big jog, pitch on the other side (like the CDJ itself) */
+body.ph[data-v=deck] .cdj{display:grid;grid-template-columns:58px minmax(0,1fr) 52px;grid-template-rows:auto minmax(0,1fr) minmax(0,1fr) auto;grid-template-areas:"s s s" "c j r" "p j r" "v j r"}
+#dB{--x:0}
+body.ph[data-v=deck] #dB{grid-template-columns:52px minmax(0,1fr) 58px;grid-template-areas:"s s s" "r j c" "r j p" "r j v"}
+body.ph[data-v=deck] .scr{grid-area:s}
+body.ph[data-v=deck] .pm,body.ph[data-v=deck] .pads,body.ph[data-v=deck] .lc>*,body.ph[data-v=deck] .ut>*:not(.vin){display:none}
+body.ph[data-v=deck] .rb{width:auto;height:min(56px,96%);aspect-ratio:1;align-self:center;justify-self:center;border-width:2px}
+body.ph[data-v=deck] .rb.cue{grid-area:c}body.ph[data-v=deck] .rb.ply{grid-area:p}
+body.ph[data-v=deck] .vin{grid-area:v;min-height:32px;font-size:13px}
+body.ph[data-v=deck] .rc{grid-area:r;width:auto;min-height:0;gap:4px}
+body.ph[data-v=deck] .rc .sm{min-height:30px;font-size:13px}
+body.ph[data-v=deck] .rc .sync{min-height:34px!important;font-size:14px!important}
+body.ph[data-v=deck] .rc .fader{flex:1;min-height:60px;height:auto;width:24px}
+body.ph[data-v=deck] .rc .bend,body.ph[data-v=deck] .rc .trs,body.ph[data-v=deck] .rc .rng{display:none}
+body.ph[data-v=deck] .rc .mt{order:5}
+body.ph[data-v=deck] .rc .pv{font-size:13px}
+body.ph[data-v=deck] .jog{grid-area:j;width:100%;height:100%;padding:0;background:none;box-shadow:none;container-type:size;display:grid;place-items:center;border-radius:0}
+body.ph[data-v=deck] .jt{width:calc(min(100cqw,100cqh)*.86);height:auto;aspect-ratio:1;box-shadow:0 0 0 calc(min(100cqw,100cqh)*.065) #4b5058,0 0 0 calc(min(100cqw,100cqh)*.07) #08090b,inset 0 0 0 2px #000,inset 0 0 26px #000}
+body.ph[data-v=deck] .jog.act .jt{box-shadow:0 0 0 calc(min(100cqw,100cqh)*.065) #4b5058,0 0 0 calc(min(100cqw,100cqh)*.07) var(--dc),inset 0 0 0 3px var(--dc),inset 0 0 26px #000}
+body.ph .jd small{font-size:12px}
+/* PAD view: hot cues big, every deck button in one 8-column grid */
+body.ph[data-v=pad] .cdj{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));align-content:start;gap:4px}
+body.ph[data-v=pad] .scr,body.ph[data-v=pad] .pm,body.ph[data-v=pad] .pads{grid-column:1/-1}
+body.ph[data-v=pad] .jog,body.ph[data-v=pad] .rc .pitch,body.ph[data-v=pad] .rc .bend,body.ph[data-v=pad] .s3,body.ph[data-v=pad] .phase{display:none}
+body.ph[data-v=pad] .rc{display:contents}
+body.ph[data-v=pad] .rc .sync{min-height:0!important;font-size:13px!important}
+body.ph[data-v=pad] .pm button{min-height:28px;font-size:13px}
+body.ph[data-v=pad] .pads{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+body.ph[data-v=pad] .pad{height:clamp(28px,9vh,56px);font-size:14px}
+body.ph.ls[data-v=pad] .zw{height:clamp(22px,7vh,64px)}
+@media(max-height:420px){body.ph.ls[data-v=pad] .ta{display:none}body.ph.ls[data-v=pad] .pm button{min-height:24px}}
+body.ph.pt[data-v=pad] .pads{grid-template-columns:repeat(4,minmax(0,1fr))}
+body.ph[data-v=pad] .cdj .sm,body.ph[data-v=pad] .lbv,body.ph[data-v=pad] .rb{min-height:0;height:clamp(25px,7.4vh,40px);font-size:13px;padding:0 1px;overflow:hidden}
+body.ph[data-v=pad] .rb{width:auto;aspect-ratio:auto;border-radius:7px;border-width:2px}
+body.ph[data-v=pad] .rb svg{width:18px;height:14px}
+/* mini mixer beside the decks: channel faders, CUE, master, crossfader */
+body.ph:not([data-v=mix]) #mixer .knob:not([data-mid=master]),body.ph:not([data-v=mix]) .mtitle,body.ph:not([data-v=mix]) .cfx,body.ph:not([data-v=mix]) .mrow,body.ph:not([data-v=mix]) #xcurve{display:none}
+body.ph:not([data-v=mix]) #mixer .strips{flex:1;min-height:0}
+body.ph:not([data-v=mix]) .strip{justify-content:flex-end;min-height:0}
+body.ph:not([data-v=mix]) .strip .sm{width:40px;min-height:32px;font-size:13px;margin:0 0 4px}
+body.ph:not([data-v=mix]) .fcol{flex:1;min-height:0}
+body.ph:not([data-v=mix]) .chf{height:auto;width:22px}
+body.ph:not([data-v=mix]) .mcen{min-height:0}
+body.ph:not([data-v=mix]) .mvus{flex:1;height:auto;min-height:0}
+body.ph #mixer .knob.s{width:44px}body.ph #mixer .knob.s svg{width:30px;height:30px}
+body.ph .xfw{font-size:14px;gap:4px}body.ph .xfw .fader{height:32px}
+/* MIXER view: full DJM, strips laid out wide */
+body.ph[data-v=mix] #dA,body.ph[data-v=mix] #dB,body.ph[data-v=mix] #bfx{display:none}
+body.ph.ls[data-v=mix] #rig{grid-template-columns:minmax(0,1fr)}
+body.ph[data-v=mix] #mixer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-content:start;gap:6px;overflow:auto}
+body.ph[data-v=mix] .mtitle{display:none}
+body.ph[data-v=mix] .strips{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px}
+body.ph[data-v=mix] .strip{display:grid;grid-template-columns:repeat(3,auto) auto;justify-content:center;align-items:center;gap:2px 6px}
+body.ph[data-v=mix] .strip .fcol{grid-column:4;grid-row:1/3;height:clamp(90px,27vh,140px)}
+body.ph[data-v=mix] .strip[data-d=B] .fcol{grid-column:1}body.ph[data-v=mix] .strip[data-d=B]{grid-template-columns:auto repeat(3,auto)}
+body.ph[data-v=mix] .chf{height:100%}
+body.ph[data-v=mix] .strip .sm{width:50px;margin:0}
+body.ph[data-v=mix] .mvus{height:clamp(80px,26vh,130px)}
+body.ph[data-v=mix] .cfx{grid-column:1;grid-row:2/5}
+body.ph[data-v=mix] .mrow{grid-column:2;grid-row:2}
+body.ph[data-v=mix] .xfw{grid-column:2;grid-row:3}
+body.ph[data-v=mix] .mrow2{grid-column:2;grid-row:4}
+body.ph[data-v=mix] .strip .knob{width:46px}body.ph[data-v=mix] .strip .knob svg{width:32px;height:32px}
+body.ph[data-v=mix] .cfx .lbl .knob svg{width:30px;height:30px}
+/* FX view */
+body.ph[data-v=fx] #dA,body.ph[data-v=fx] #dB{display:none}
+body.ph.ls[data-v=fx] #rig{grid-template-columns:minmax(0,1fr) 132px}
+body.ph[data-v=fx] #bfx{grid-column:1;grid-row:1;grid-template-columns:minmax(0,1fr);align-content:start;overflow:auto;gap:6px}
+body.ph[data-v=fx] #mixer{grid-column:2;grid-row:1}
+body.ph:not([data-v=fx]) #bfx{display:none}
+/* portrait phone: stacked, page scrolls */
+body.ph.pt #rig{grid-template-columns:minmax(0,1fr);gap:6px;padding:6px}
+body.ph.pt[data-v=deck] .cdj{height:min(122vw,600px)}
+body.ph.pt:not([data-v=mix]) .strips,body.ph.pt:not([data-v=mix]) .mcen{display:none}
+body.ph.pt[data-v=fx] #mixer{display:none}
 </style>
 <main id="rig">
   <section class="cdj" id="dA"></section>
@@ -325,6 +425,8 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <label>Limiter master (cegah clipping)<input type="checkbox" id="cLim"></label>
   <h3>Jog / vinyl</h3>
   <label>Start platter saat jog dilepas<select id="cRel"><option value="fast">Cepat (CDJ)</option><option value="normal">Normal</option><option value="slow">Lambat (seperti turntable)</option></select></label>
+  <h3>Lainnya</h3>
+  <div class="sh"><button class="tb" id="bSplit2">Split cue (headphone)</button><button class="tb" id="bMidi2">MIDI learn</button></div>
   <h3>Rekaman</h3>
   <label>Format rekaman<select id="cRec"><option value="wav24">WAV 24-bit (lossless)</option><option value="wav32">WAV 32-bit float (lossless)</option><option value="webm">Terkompresi (Opus/AAC, kecil)</option></select></label>
   <p class="note">Semua proses audio berjalan dalam 32-bit float. Sample rate tinggi berguna jika file lagu dan perangkat output mendukungnya; output HP umumnya 48 kHz. Perubahan sample rate dan latensi memuat ulang aplikasi, jadi lagu di deck perlu dimuat lagi.</p>
@@ -1041,8 +1143,8 @@ ui(){
   const jog=this.$.jog,SPR=1.8;
   jog.addEventListener('pointerdown',e=>{if(!this.dec())return;ensure();e.preventDefault();try{jog.setPointerCapture(e.pointerId)}catch(_){}
     if(this.jg||this.busy()&&!['scr','rel'].includes(this.S.mode))return;
-    const b=jog.getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2,rr=Math.hypot(e.clientX-cx,e.clientY-cy)/(b.width/2);
-    const ring=rr>.84,scratch=!ring&&(this.vinyl||!this.playing);
+    const b=jog.querySelector('.jt').getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2,rr=Math.hypot(e.clientX-cx,e.clientY-cy)/(b.width/2);
+    const ring=rr>.97,scratch=!ring&&(this.vinyl||!this.playing);
     this.jg={id:e.pointerId,cx,cy,a:Math.atan2(e.clientY-cy,e.clientX-cx),acc:0,lhd:0,t:e.timeStamp,hv:0,om:0,scratch};jog.classList.add('act');
     if(scratch){if(this.playing)this.slipBegin();this.engStart('scr',this.S.on?undefined:(this.playing?this.curRate():0),0,.01);this.ep({t:'touch'})}});
   jog.addEventListener('pointermove',e=>{const j=this.jg;if(!j||e.pointerId!==j.id)return;
@@ -1295,13 +1397,23 @@ const lvl=an=>{an.getFloatTimeDomainData(tmp);let m=0;for(let i=0;i<tmp.length;i
 const vuEls=[$('#vuA b'),$('#vuB b'),$('#vuML b'),$('#vuMR b')],mvu=$('.mvu b');let fno=0;
 setInterval(()=>{decks.forEach(d=>{const L=d.loop;if(!d.buf||!L.on||d.bl||d.S.on||!d.playing||!(L.e>L.s))return;const t=d.pos();if(t>=L.e-.004)d.seekEl(L.s+Math.max(0,(t-L.e)%(L.e-L.s)))})},4);
 function frame(now){fno++;
-  decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.buf)drawZoom(d)});
+  decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.ld)drawZoom(d)});
   if(ctx){const ls=[lvl(decks[0].an),lvl(decks[1].an),lvl(M.anL),lvl(M.anR)];
     ls.forEach((v,i)=>{vuS[i]=Math.max(v,vuS[i]-.025);vuEls[i].style.height=((1-vuS[i])*100).toFixed(1)+'%'});mvu.style.width=((1-Math.max(vuS[2],vuS[3]))*100).toFixed(1)+'%';
     if(BF.E&&fno%12===0&&Math.abs(BF.bpm()-(BF.lastBpm||0))>.05)BF.apply()}
   if(rec)$('#bRec').textContent='■ '+fmt2((performance.now()-rec.t0)/1000)+' · '+(rec.bytes()/1048576).toFixed(0)+' MB';
   requestAnimationFrame(frame)}
 new ResizeObserver(sizeCanvases).observe(document.body);
+{const ro=new ResizeObserver(()=>requestAnimationFrame(sizeCanvases));decks.forEach(d=>ro.observe(d.$.zw))}
+/* phone layout switching */
+const phMq=matchMedia('(orientation:landscape) and (max-height:540px), (orientation:portrait) and (max-width:700px)');
+function setView(v){document.body.dataset.v=v;$$('#vsw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));LS.set('view',v);requestAnimationFrame(sizeCanvases)}
+function phLayout(){const ph=phMq.matches,ls=innerWidth>innerHeight;document.body.classList.toggle('ph',ph);document.body.classList.toggle('ls',ph&&ls);document.body.classList.toggle('pt',ph&&!ls);
+  document.documentElement.style.setProperty('--hh',$('header').offsetHeight+'px');requestAnimationFrame(sizeCanvases)}
+$$('#vsw button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
+setView(LS.get('view','deck'));phLayout();addEventListener('resize',phLayout);phMq.addEventListener&&phMq.addEventListener('change',phLayout);
+$('#bSplit2').addEventListener('click',()=>{$('#bSplit').click();$('#bSplit2').classList.toggle('on',$('#bSplit').classList.contains('on'))});
+$('#bMidi2').addEventListener('click',()=>{closeLayers();$('#bMidi').click()});
 sizeCanvases();renderLib();requestAnimationFrame(frame);
 if(window.claude&&window.claude.use)window.claude.use('downloads').then(x=>{dl=x}).catch(()=>{});
 }
