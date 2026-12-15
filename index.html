@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Mixdeck DJ</title>
-<meta name="claude:search" content="Aplikasi DJ berbasis web bergaya CDJ dan mixer DJM untuk HP dan desktop: dua deck dengan layar, waveform RGB 3-band, jog wheel dengan scratch vinyl yang mengikuti jari, hot cue, loop presisi, slip, reverse, brake dan backspin, serta mixer isolator EQ dengan Color FX dan 13 Beat FX. Audio 32-bit float dengan pilihan sample rate hingga 96 kHz dan rekam mix WAV 24-bit. Lagu dimuat dari perangkat atau dari streaming Audius dan Jamendo, dengan analisis otomatis saat import.">
+<meta name="claude:search" content="Aplikasi DJ berbasis web bergaya CDJ dan mixer DJM untuk HP dan desktop: dua deck dengan layar, waveform RGB 3-band, jog wheel dengan scratch vinyl yang mengikuti jari, hot cue, loop presisi, slip, reverse, brake dan backspin, serta mixer isolator EQ dengan Color FX dan 13 Beat FX. Master Tempo dengan time-stretch halus, audio 32-bit float dengan pilihan sample rate hingga 96 kHz dan rekam mix WAV 24-bit. Lagu dimuat dari perangkat atau dari streaming Audius dan Jamendo, dengan analisis otomatis saat import.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -121,7 +121,7 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 
 <style>
 /* ---------- phone layout: no page scroll in landscape, one task per view ---------- */
-.vsw{display:none}
+body:not(.ph) .vsw{display:none!important}
 body.ph header{padding:4px 6px}
 body.ph claude-header{flex-wrap:nowrap;gap:4px}
 body.ph .logo{font-size:17px;margin-right:6px}body.ph .logo small{display:none}
@@ -842,12 +842,13 @@ const LOOPB=[.25,.5,1,2,4,8,16,32],LOOPL=['1/4','1/2','1','2','4','8','16','32']
 const lbTxt=b=>b<1?'1/'+Math.round(1/b):String(Math.round(b*100)/100);
 /* ---------- vinyl engine (CDJ-style platter physics, runs in AudioWorklet) ---------- */
 function VCore(sr){this.sr=sr;this.a0=null;this.a1=null;this.bsr=sr;this.on=false;this.mode=null;this.p=0;this.v=0;this.tv=0;this.k=.01;
-  this.hand=false;this.h0=0;this.hb=0;this.ht=0;this.hT=0;this.off=0;this.hv=0;this.age=1;this.w=2*Math.PI*24;this.lo=false;this.ls=0;this.le=0;this.f0=0;this.f1=0;this.f2=0;this.f3=0;this.vg=0}
+  this.hand=false;this.h0=0;this.hb=0;this.ht=0;this.hT=0;this.off=0;this.hv=0;this.age=1;this.w=2*Math.PI*24;this.kl=false;this.wsA=false;this.lo=false;this.ls=0;this.le=0;this.f0=0;this.f1=0;this.f2=0;this.f3=0;this.vg=0}
 VCore.prototype.msg=function(m){switch(m.t){
   case'buf':this.a0=m.a0;this.a1=m.a1||m.a0;this.bsr=m.sr;break;
-  case'start':this.on=true;this.mode=m.mode;this.p=m.p;this.v=m.v;this.tv=m.tv;this.k=m.k;this.hand=false;break;
+  case'start':this.on=true;this.mode=m.mode;this.p=m.p;this.v=m.v;this.tv=m.tv;this.k=m.k;this.hand=false;this.wsA=false;if(m.kl!=null)this.kl=m.kl;break;
+  case'kl':this.kl=m.on;break;
   case'mot':if(m.mode!=null)this.mode=m.mode;if(m.tv!=null)this.tv=m.tv;if(m.k!=null)this.k=m.k;if(m.v!=null)this.v=m.v;this.hand=false;break;
-  case'p':this.off=0;this.h0+=m.p-this.p;this.hb+=m.p-this.p;this.ht+=m.p-this.p;this.p=m.p;break;
+  case'p':this.wsA=false;this.off=0;this.h0+=m.p-this.p;this.hb+=m.p-this.p;this.ht+=m.p-this.p;this.p=m.p;break;
   case'touch':this.mode='scr';this.hand=true;this.h0=this.p;this.hb=this.p;this.ht=this.p;this.hv=0;this.hT=0;this.off=0;this.age=0;break;
   case'hand':{const nb=this.h0+m.hd;this.off=this.ht-nb;this.hb=nb;this.hT=m.hv;this.age=0;break}
   case'loop':this.lo=m.on;this.ls=m.s;this.le=m.e;break;
@@ -862,21 +863,45 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1;
       v+=w2*(this.ht-p)*dt+w2d*(this.hv-v);}
     else v+=(this.tv-v)*this.k;
     if(v>24)v=24;else if(v<-24)v=-24;
+    /* Master Tempo: pitch-locked time-stretch (WSOLA) while the motor plays */
+    const ws=this.kl&&this.mode==='play'&&!this.hand&&v>.2;
+    if(ws&&!this.wsA){this.wsInit(p);this.wsA=true}else if(!ws)this.wsA=false;
+    let l=0,r=0;
+    if(ws){if(this.fi>=this.wH)this.wsFrame(p,v);l=this.fo0[this.fi];r=this.fo1[this.fi];this.fi++}
     p+=v*dt;
-    if(this.lo&&!this.hand&&v>0&&this.le>this.ls&&p>=this.le)p-=this.le-this.ls;
+    if(this.lo&&!this.hand&&v>0&&this.le>this.ls&&p>=this.le){p-=this.le-this.ls;this.wsA=false}
     if(p<0){p=0;if(v<0&&!this.hand)v=0}
-    const x=p*br,i=x|0;let l=0,r=0;
-    if(i<N-3){const f=x-i;l=H(a0,i,f);r=a1===a0?l:H(a1,i,f)}
+    if(!ws){const x=p*br,i=x|0;
+    if(i<N-3){const f=x-i;l=H(a0,i,f);r=a1===a0?l:H(a1,i,f)}}
     /* anti-alias low-pass that closes as the platter spins faster, like stylus/needle drag */
-    const av=v<0?-v:v,c=av<=1.15?1:1.15/av;
+    const av=v<0?-v:v,c=ws||av<=1.15?1:1.15/av;
     f0+=(l-f0)*c;f1+=(f0-f1)*c;f2+=(r-f2)*c;f3+=(f2-f3)*c;
     /* tiny gain ramp near standstill removes DC clicks when the hand stops */
     const tg=av>.02?1:av/.02;vg+=(tg-vg)*.02;
     o0[k]=f1*vg;o1[k]=f3*vg}
   this.p=p;this.v=v;this.f0=f0;this.f1=f1;this.f2=f2;this.f3=f3;this.vg=vg};
+VCore.prototype.wsSetup=function(){const sr=this.sr,H=2*Math.round(256*sr/48000),N=2*H;this.wH=H;this.wN=N;this.wD=H>>1;
+  this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
+  this.ob0=new Float32Array(H);this.ob1=new Float32Array(H);this.fo0=new Float32Array(H);this.fo1=new Float32Array(H);this.fi=H;
+  this.cn=new Float32Array(H);this.cc=new Float32Array(H+2*this.wD)};
+VCore.prototype.rd=function(a,t){const x=t*this.bsr,i=x|0;if(i<1||i>=a.length-3)return 0;const f=x-i,xm=a[i-1],x0=a[i],x1=a[i+1],x2=a[i+2];
+  return((((.5*(x2-xm)+1.5*(x0-x1))*f+(xm-2.5*x0+2*x1-.5*x2))*f+.5*(x1-xm))*f+x0)};
+VCore.prototype.wsInit=function(p){if(!this.win)this.wsSetup();const H=this.wH,sr=this.sr,a0=this.a0,a1=this.a1,w=this.win;this.ps=p-H/sr;
+  for(let k=0;k<H;k++){const t=this.ps+(k+H)/sr;this.ob0[k]=this.rd(a0,t)*w[k+H];this.ob1[k]=(a1===a0?this.ob0[k]/w[k+H]:this.rd(a1,t))*w[k+H]}this.fi=H};
+VCore.prototype.wsFrame=function(p){const H=this.wH,N=this.wN,D=this.wD,sr=this.sr,a0=this.a0,a1=this.a1,w=this.win,ns=this.ps+H/sr;let s=ns;
+  if(Math.abs(p-ns)*sr>=1.5){const Q=4,L=H/Q|0,M=(2*D)/Q|0,cn=this.cn,cc=this.cc;
+    for(let j=0;j<L;j++)cn[j]=this.rd(a0,ns+j*Q/sr);
+    for(let j=0;j<L+M;j++)cc[j]=this.rd(a0,p+(j*Q-D)/sr);
+    let e=0;for(let j=0;j<L;j++)e+=cc[j]*cc[j];let best=0,bc=-1e30;
+    for(let o=0;o<=M;o++){let c=0;for(let j=0;j<L;j++)c+=cn[j]*cc[o+j];const sc=c/Math.sqrt(e+1e-9);if(sc>bc){bc=sc;best=o}e+=cc[o+L]*cc[o+L]-cc[o]*cc[o];if(e<0)e=0}
+    s=p+(best*Q-D)/sr}
+  this.ps=s;const mono=a1===a0;
+  for(let k=0;k<N;k++){const t=s+k/sr,L=this.rd(a0,t)*w[k],R=mono?L:this.rd(a1,t)*w[k];
+    if(k<H){this.fo0[k]=this.ob0[k]+L;this.fo1[k]=this.ob1[k]+R}else{this.ob0[k-H]=L;this.ob1[k-H]=R}}
+  this.fi=0};
 let VW=null;
 function vwLoad(){if(VW)return VW;
-  const src=VCore.toString()+'\nVCore.prototype.msg='+VCore.prototype.msg.toString()+';\nVCore.prototype.run='+VCore.prototype.run.toString()+';\n'+
+  const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
   'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=3){this.n=0;this.port.postMessage([this.c.p,this.c.v,this.c.on?1:0])}return true}}registerProcessor("veng",P);';
   VW=new Promise((res,rej)=>{try{if(!ctx.audioWorklet)return rej();const u=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));ctx.audioWorklet.addModule(u).then(res,rej)}catch(e){rej(e)}});
@@ -931,7 +956,7 @@ engBuf(sync){const b=this.buf;if(!b||this.engHas)return;
   const cp=this._cp,fin=()=>{this.eng.port.postMessage({t:'buf',a0:cp.a0,a1:cp.a1,sr:b.sampleRate},cp.a1?[cp.a0.buffer,cp.a1.buffer]:[cp.a0.buffer]);this._cp=null;this.engHas=true};
   if(sync){cp.a0.set(c0.subarray(cp.i),cp.i);if(c1)cp.a1.set(c1.subarray(cp.i),cp.i);fin();return}
   const st=()=>{if(this._cp!==cp||this.engHas)return;const e=Math.min(n,cp.i+(1<<19));cp.a0.set(c0.subarray(cp.i,e),cp.i);if(c1)cp.a1.set(c1.subarray(cp.i,e),cp.i);cp.i=e;if(e>=n)fin();else setTimeout(st,8)};st()}
-engCanPlay(){return !(this.keylock&&Math.abs(this.pitch*this.range)>1e-6)}
+engCanPlay(){return true}
 dec(){if(this.buf)return true;if(this.ld)toast('Deck '+this.N+' masih menyiapkan lagu, sebentar…');return false}
 busy(){return this.S.on&&this.S.mode!=='play'}
 relK(){return 1-Math.exp(-1/(ctx.sampleRate*(RELT[cfg.rel]||.09)))}
@@ -954,7 +979,8 @@ rate(){return 1+this.pitch*this.range}
 curRate(){return this.rate()*this.nudge*this.bendF}
 bpmEff(){return this.bpm*this.rate()}
 dur(){if(this.buf)return this.buf.duration;const d=this.el.duration;return this.ld&&isFinite(d)?d:0}
-applyRate(){try{this.el.playbackRate=clamp(this.curRate(),.25,4)}catch(e){}this.reanchorBL();if(this.rev)this.ep({t:'mot',tv:-this.curRate()});
+elRate(r){const n=performance.now(),go=()=>{this._rl=performance.now();try{this.el.playbackRate=r}catch(e){}};clearTimeout(this._rtm);if(n-(this._rl||0)>160)go();else this._rtm=setTimeout(go,160-(n-this._rl))}
+applyRate(){this.elRate(clamp(this.curRate(),.25,4));this.reanchorBL();if(this.rev)this.ep({t:'mot',tv:-this.curRate()});
   else if(this.S.on&&this.S.mode==='play'){if(this.engCanPlay())this.ep({t:'mot',tv:this.curRate()});else this.engStop(true,true)}}
 pos(){const S=this.S;if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
   if(ct!==this._ct){this._ct=ct;this._ts=now}
@@ -985,18 +1011,18 @@ slipEnd(){const g=this.ghost();this.slipA=null;return g}
 engStart(mode,v,tv,k){const S=this.S;if(!this.engG||!this.buf)return;this.hoTok++;if(!this.engHas)this.engBuf(true);
   if(S.on){S.mode=mode;this.ep({t:'mot',mode,v,tv,k});return}
   const p=this.pos();if(this.bl)this.stopBL(true);S.p=p;S.v=v??0;S.rt=performance.now();S.mode=mode;S.on=true;this.wasPlay=this.playing;
-  this.ep({t:'start',p,v:v??0,tv,k,mode});const t=ctx.currentTime;this.engG.gain.cancelScheduledValues(t);this.engG.gain.setValueAtTime(1,t);
+  this.ep({t:'start',p,v:v??0,tv,k,mode,kl:this.keylock});const t=ctx.currentTime;this.engG.gain.cancelScheduledValues(t);this.engG.gain.setValueAtTime(1,t);
   if(!this.el.paused)this.el.pause();this.elG.gain.cancelScheduledValues(t);this.elG.gain.setValueAtTime(0,t);
   if(this.engMode==='script'&&!this.spOn){this.spOn=true;try{this.eng.connect(this.engG)}catch(e){}}}
 /* resume=true: keep playing. The platter engine keeps playing (seamless, like a CDJ without MT); only when Master Tempo needs pitch-preserving playback does it hand over to the media element with a crossfade. */
 engStop(resume,force){const S=this.S;if(!S.on)return;let p=this.pos();const g=this.slipA?this.slipEnd():null;if(g!=null)p=g;p=clamp(p,0,Math.max(0,this.dur()-.05));
-  if(resume&&this.playing&&!force&&this.engCanPlay()){S.mode='play';S.p=p;S.rt=performance.now();this.ep(g!=null?[{t:'p',p},{t:'mot',mode:'play',v:this.curRate(),tv:this.curRate(),k:.004}]:{t:'mot',mode:'play',tv:this.curRate(),k:.004});this.syncLoopEngine();return}
+  if(resume&&this.playing&&!force&&this.engCanPlay()){S.mode='play';S.p=p;S.rt=performance.now();this.ep(g!=null?[{t:'p',p},{t:'mot',mode:'play',v:this.curRate(),tv:this.curRate(),k:.004}]:{t:'mot',mode:'play',tv:this.curRate(),k:.002});this.syncLoopEngine();return}
   S.on=false;S.mode=null;this.seekEl(p);const t=ctx.currentTime;
   if(resume&&this.playing){this.el.play().catch(()=>{});const tok=++this.hoTok;
     const fade=()=>{if(tok!==this.hoTok)return;const t=ctx.currentTime;this.elG.gain.cancelScheduledValues(t);this.elG.gain.setValueAtTime(0,t);this.elG.gain.linearRampToValueAtTime(1,t+.025);
       this.engG.gain.cancelScheduledValues(t);this.engG.gain.setValueAtTime(1,t);this.engG.gain.linearRampToValueAtTime(0,t+.025);setTimeout(()=>{if(tok===this.hoTok&&!this.S.on)this.ep({t:'stop'})},40)};
     let done=false;const once=()=>{if(done)return;done=true;this.el.removeEventListener('playing',once);fade()};this.el.addEventListener('playing',once);setTimeout(once,250);
-    this.ep({t:'mot',mode:'play',tv:this.curRate(),k:.004})}
+    this.ep({t:'mot',mode:'play',tv:this.curRate(),k:.002})}
   else{this.hoTok++;this.ep({t:'stop'});this.elG.gain.cancelScheduledValues(t);this.elG.gain.setValueAtTime(1,t)}
   this.syncLoopEngine()}
 setPitch(v){this.pitch=clamp(v,-1,1);this.applyRate();this.uiPitch();this.pf.set(this.pitch,true);this.syncLoopEngine()}
@@ -1006,7 +1032,7 @@ uiPlay(){const p=this.$.ply;p.classList.toggle('on',this.playing);p.classList.to
   this.$.cue.classList.toggle('on',!this.playing&&!!this.ld&&Math.abs(this.pos()-this.cue)<.06)}
 uiSync(){this.$.sync.classList.toggle('on',this.sync);this.flag('fsy',this.sync)}
 flag(c,on){const f=this.root.querySelector('.'+c);if(f)f.classList.toggle('on',on)}
-play(){ensure();this.playing=true;if(!this.S.on)this.el.play().catch(()=>{});this.syncLoopEngine();this.uiPlay()}
+play(){ensure();this.playing=true;if(!this.S.on){if(this.buf&&this.engG)this.engStart('play',this.curRate(),this.curRate(),.002);else this.el.play().catch(()=>{})}this.syncLoopEngine();this.uiPlay()}
 pause(){if(this.S.on)this.engStop(false);this.playing=false;this.el.pause();this.syncLoopEngine();this.uiPlay()}
 togglePlay(){if(!this.ld)return toast('Muat lagu dulu ke deck '+this.N);
   if(this.S.on&&(this.S.mode==='brake'||this.S.mode==='spin')){this.playing=true;this.engStop(true);this.uiPlay();return}
@@ -1053,7 +1079,7 @@ async loadBg(tr,tok){
     if(tok!==this.tok)return;
     if(bufHold.t===tr)bufHold={t:null,b:null};
     this.buf=buf;tr.dur=buf.duration;tr.sr=buf.sampleRate;
-    setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
+    if(this.playing&&!this.S.on&&this.engG){this.engStart('play',this.curRate(),this.curRate(),.002)}else setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
     const info=()=>[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
     if(!tr.ana){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
       const ana=await ensureAna(tr,buf);if(tok!==this.tok)return;
@@ -1113,7 +1139,7 @@ ui(){
   btn(this.$.cue,()=>this.cueDown(),()=>this.cueUp(),'cue'+L);
   btn(this.$.sync,()=>this.toggleSync(),null,'sync'+L);
   const tog=(cls,prop,id,fl,fn)=>{const b=q('.'+cls);btn(b,()=>{this[prop]=!this[prop];b.classList.toggle('on',this[prop]);if(fl)this.flag(fl,this[prop]);fn&&fn()},null,id)};
-  tog('mt','keylock','masterTempo'+L,'fmt',()=>{this.applyRate();this.el.preservesPitch=this.keylock;this.el.webkitPreservesPitch=this.keylock;this.el.mozPreservesPitch=this.keylock;this.syncLoopEngine()});
+  tog('mt','keylock','masterTempo'+L,'fmt',()=>{this.ep({t:'kl',on:this.keylock});this.applyRate();this.el.preservesPitch=this.keylock;this.el.webkitPreservesPitch=this.keylock;this.el.mozPreservesPitch=this.keylock;this.syncLoopEngine()});
   tog('qz','quant','quant'+L,'fq');tog('vin','vinyl','vinyl'+L,'fvi',()=>{this.$.jm.textContent=this.vinyl?'VINYL':'CDJ'});tog('sh','shift','shift'+L,null,()=>this.renderPads());
   tog('slip','slipOn','slip'+L,'fsl',()=>{if(!this.slipOn)this.slipA=null});
   r.querySelectorAll('.pm button').forEach(b=>btn(b,()=>{this.pm=b.dataset.m;r.querySelectorAll('.pm button').forEach(x=>x.classList.toggle('on',x===b));this.renderPads()},null,'mode_'+b.dataset.m+L));
@@ -1406,7 +1432,7 @@ function frame(now){fno++;
 new ResizeObserver(sizeCanvases).observe(document.body);
 {const ro=new ResizeObserver(()=>requestAnimationFrame(sizeCanvases));decks.forEach(d=>ro.observe(d.$.zw))}
 /* phone layout switching */
-const phMq=matchMedia('(orientation:landscape) and (max-height:540px), (orientation:portrait) and (max-width:700px)');
+const phMq=matchMedia('(pointer:coarse) and (orientation:landscape) and (max-height:540px), (orientation:portrait) and (max-width:700px)');
 function setView(v){document.body.dataset.v=v;$$('#vsw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));LS.set('view',v);requestAnimationFrame(sizeCanvases)}
 function phLayout(){const ph=phMq.matches,ls=innerWidth>innerHeight;document.body.classList.toggle('ph',ph);document.body.classList.toggle('ls',ph&&ls);document.body.classList.toggle('pt',ph&&!ls);
   document.documentElement.style.setProperty('--hh',$('header').offsetHeight+'px');requestAnimationFrame(sizeCanvases)}
