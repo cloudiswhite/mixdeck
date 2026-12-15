@@ -122,6 +122,47 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 
 <style>
 /* ---------- phone layout: no page scroll in landscape, one task per view ---------- */
+
+/* ---------- desktop: whole rig fits one screen (scaled when the window is short) ---------- */
+body.fit{overflow:hidden}
+body.fit #rig{max-width:none;margin:0;transform-origin:0 0;grid-template-rows:minmax(124px,.34fr) 1fr auto;overflow:hidden;gap:7px;padding:7px}
+body.fit #wv{height:auto;min-height:0}
+body.fit #wvc{position:absolute;inset:0}
+body.fit .cdj{gap:7px}
+body.fit .bdy{flex:1 1 0;min-height:236px;container-type:size}
+body.fit .jog{width:min(100cqh - 6px,100cqw - 196px,360px)}
+body.fit .lc{height:100%;grid-auto-rows:minmax(0,1fr);align-content:stretch}
+body.fit .lc .sm{min-height:0}
+body.fit .rc{height:100%;gap:4px}
+body.fit .rc .sm{min-height:30px}
+body.fit .rc .sync{min-height:36px!important}
+body.fit .rc .fader{flex:1 1 0;height:auto;min-height:56px}
+body.fit .pads{grid-template-columns:repeat(8,minmax(0,1fr))}
+body.fit .pad{height:40px}
+body.fit .pm button{min-height:30px}
+body.fit .rb{width:58px}
+body.fit .ut .sm{min-height:30px}
+body.fit #mixer{gap:6px}
+body.fit .strip .knob svg{width:34px;height:34px}
+body.fit .strip .sm{margin:2px 0;min-height:30px}
+body.fit .chf{height:112px}
+body.fit .mvus{height:128px}
+body.fit .cfx{padding:5px;gap:4px}
+body.fit .cfx .row{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+body.fit .cfx .row button{min-height:28px;font-size:11.5px}
+body.fit .cfx .lbl .knob svg{width:26px;height:26px}
+body.fit .mrow .knob svg{width:30px;height:30px}
+body.fit .xfw .fader{height:32px}
+body.fit #bfx{padding:6px 9px;gap:8px}
+body.fit .bfl{gap:4px}
+body.fit .bfl button{min-height:30px;padding:0 8px}
+body.fit .seg button{min-height:32px}
+body.fit .onb{height:48px}
+body.fit .bfd{padding:4px 9px}
+.kb{filter:brightness(1.6);outline:2px solid #ffffffaa;outline-offset:-2px}
+.kh{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:4px 18px;margin:6px 0 10px}
+.kh div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #ffffff10;padding:3px 0;font-size:14px}
+.kh h4{grid-column:1/-1;margin:8px 0 2px;font:700 15px 'Barlow Condensed';color:var(--dim)}
 body:not(.ph) .vsw{display:none!important}
 body.ph header{padding:4px 6px}
 body.ph claude-header{flex-wrap:nowrap;gap:4px}
@@ -523,8 +564,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <p>Nyalakan Split cue: telinga kiri berisi channel yang tombol CUE-nya aktif, telinga kanan berisi master. Pakai kabel splitter stereo ke 2×mono untuk memisah speaker dan headphone.</p>
   <h3>Kualitas dan rekaman</h3>
   <p>Menu Audio mengatur sample rate (hingga 96 kHz), latensi, limiter, dan format rekaman (WAV 24-bit, WAV 32-bit float, atau terkompresi).</p>
-  <h3>Keyboard</h3>
-  <p>Deck 1: <kbd>Q</kbd> play, <kbd>W</kbd> cue, <kbd>A</kbd> sync, <kbd>1</kbd>–<kbd>4</kbd> pad. Deck 2: <kbd>P</kbd> play, <kbd>O</kbd> cue, <kbd>L</kbd> sync, <kbd>7</kbd>–<kbd>0</kbd> pad. <kbd>←</kbd> <kbd>→</kbd> crossfader, <kbd>F</kbd> Beat FX on/off.</p>
+  <h3 id="kbh">Shortcut keyboard</h3><div class="kh"><h4>DECK 1 (tangan kiri)</h4><div><span>Play / pause</span><span><kbd>Q</kbd></span></div><div><span>Cue (tahan)</span><span><kbd>W</kbd></span></div><div><span>Hot cue 1–4 / 5–8</span><span><kbd>1</kbd>–<kbd>4</kbd> / Shift</span></div><div><span>Loop on/off</span><span><kbd>E</kbd></span></div><div><span>Loop ½ / ×2</span><span><kbd>C</kbd> / <kbd>V</kbd></span></div><div><span>Beat jump ◀ / ▶</span><span><kbd>Z</kbd> / <kbd>X</kbd></span></div><div><span>Pitch bend − / +</span><span><kbd>S</kbd> / <kbd>D</kbd></span></div><div><span>Tempo − / +</span><span>Shift+<kbd>S</kbd> / <kbd>D</kbd></span></div><div><span>Tempo reset</span><span><kbd>T</kbd></span></div><div><span>Sync</span><span><kbd>A</kbd></span></div><div><span>Reverse</span><span><kbd>R</kbd></span></div><div><span>Load lagu</span><span><kbd>G</kbd></span></div><h4>DECK 2 (tangan kanan)</h4><div><span>Play / pause</span><span><kbd>P</kbd></span></div><div><span>Cue (tahan)</span><span><kbd>O</kbd></span></div><div><span>Hot cue 1–4 / 5–8</span><span><kbd>7</kbd>–<kbd>0</kbd> / Shift</span></div><div><span>Loop on/off</span><span><kbd>I</kbd></span></div><div><span>Loop ½ / ×2</span><span><kbd>,</kbd> / <kbd>.</kbd></span></div><div><span>Beat jump ◀ / ▶</span><span><kbd>N</kbd> / <kbd>M</kbd></span></div><div><span>Pitch bend − / +</span><span><kbd>J</kbd> / <kbd>K</kbd></span></div><div><span>Tempo − / +</span><span>Shift+<kbd>J</kbd> / <kbd>K</kbd></span></div><div><span>Tempo reset</span><span><kbd>Y</kbd></span></div><div><span>Sync</span><span><kbd>L</kbd></span></div><div><span>Reverse</span><span><kbd>U</kbd></span></div><div><span>Load lagu</span><span><kbd>H</kbd></span></div><h4>UMUM</h4><div><span>Crossfader</span><span><kbd>←</kbd> <kbd>→</kbd></span></div><div><span>Crossfader penuh kiri/kanan</span><span>Shift+<kbd>←</kbd> / <kbd>→</kbd></span></div><div><span>Crossfader tengah</span><span><kbd>↓</kbd></span></div><div><span>Play/pause semua deck</span><span><kbd>Spasi</kbd></span></div><div><span>Beat FX on/off</span><span><kbd>F</kbd></span></div><div><span>Daftar shortcut</span><span><kbd>?</kbd></span></div></div>
   <h3>Catatan</h3>
   <p>Di iPhone, matikan mode senyap agar suara keluar. MIDI hanya jalan di browser yang mendukung Web MIDI (Chrome/Edge).</p>
 </div></div>
@@ -1624,13 +1664,44 @@ btn($('#bfOn'),bfxToggle);
 bfxUIOnly();
 
 /* ---------- keyboard ---------- */
-const KM={q:[0,'play'],w:[0,'cue'],a:[0,'sync'],p:[1,'play'],o:[1,'cue'],l:[1,'sync'],'1':[0,'pad',0],'2':[0,'pad',1],'3':[0,'pad',2],'4':[0,'pad',3],'7':[1,'pad',0],'8':[1,'pad',1],'9':[1,'pad',2],'0':[1,'pad',3]};
-document.addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea')||e.repeat||e.metaKey||e.ctrlKey)return;
-  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){if(e.target.closest('.knob,.fader'))return;e.preventDefault();xfC.set(X.xf+(e.key==='ArrowLeft'?-.1:.1));return}
-  if(e.key.toLowerCase()==='f'){bfxToggle();return}
-  const m=KM[e.key.toLowerCase()];if(!m)return;const d=decks[m[0]];
-  if(m[1]==='play')d.togglePlay();else if(m[1]==='cue')d.cueDown();else if(m[1]==='sync')d.toggleSync();else d.padDown(m[2])});
-document.addEventListener('keyup',e=>{const m=KM[e.key.toLowerCase()];if(!m)return;const d=decks[m[0]];if(m[1]==='cue')d.cueUp();else if(m[1]==='pad')d.padUp(m[2])});
+const KEYS=[ // [code, deck (0/1, -1 = global), action id (MIDI registry, deck letter appended), label]
+ ['Digit1',0,'pad1'],['Digit2',0,'pad2'],['Digit3',0,'pad3'],['Digit4',0,'pad4'],
+ ['KeyQ',0,'play'],['KeyW',0,'cue'],['KeyE',0,'loop'],['KeyR',0,'reverse'],['KeyT',0,'tempoReset'],
+ ['KeyA',0,'sync'],['KeyS',0,'bendDown'],['KeyD',0,'bendUp'],['KeyG',0,'loadSel'],
+ ['KeyZ',0,'jumpBack'],['KeyX',0,'jumpFwd'],['KeyC',0,'loopHalf'],['KeyV',0,'loopDouble'],
+ ['Digit7',1,'pad1'],['Digit8',1,'pad2'],['Digit9',1,'pad3'],['Digit0',1,'pad4'],
+ ['KeyP',1,'play'],['KeyO',1,'cue'],['KeyI',1,'loop'],['KeyU',1,'reverse'],['KeyY',1,'tempoReset'],
+ ['KeyL',1,'sync'],['KeyJ',1,'bendDown'],['KeyK',1,'bendUp'],['KeyH',1,'loadSel'],
+ ['KeyN',1,'jumpBack'],['KeyM',1,'jumpFwd'],['Comma',1,'loopHalf'],['Period',1,'loopDouble']];
+const KBY={};KEYS.forEach(k=>KBY[k[0]]=k);
+const kbDown=new Map();
+function kbFlash(d,id,on){const e=d.root.querySelector('[data-mid="'+id+'"]');if(e)e.classList.toggle('kb',on)}
+function kbTempo(d,dir){if(!d.ld)return;if(d.sync){d.sync=false;d.uiSync()}d.setPitch(d.pitch+dir*.0005/d.range*(d.range>=.5?4:1));toast('Tempo deck '+d.N+': '+(d.pitch*d.range*100).toFixed(2)+'%')}
+document.addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea')||e.metaKey||e.ctrlKey||e.altKey||document.body.classList.contains('remote'))return;
+  if($('.layer.on')){if(e.code==='Escape')closeLayers();return}
+  const c=e.code;
+  if(c==='ArrowLeft'||c==='ArrowRight'){if(e.target.closest('.knob,.fader'))return;e.preventDefault();xfC.set(e.shiftKey?(c==='ArrowLeft'?-1:1):X.xf+(c==='ArrowLeft'?-.1:.1));return}
+  if(c==='ArrowDown'&&!e.target.closest('.knob,.fader')){e.preventDefault();xfC.set(0);return}
+  if(e.repeat&&!e.shiftKey)return;
+  if(c==='KeyF'){bfxToggle();return}
+  if(c==='Slash'&&e.shiftKey||c==='F1'){e.preventDefault();openLayer('help');$('#kbh')&&$('#kbh').scrollIntoView();return}
+  if(c==='Space'&&!e.target.closest('button,.knob,.fader')){e.preventDefault();const d=decks.find(x=>x.playing)?decks.filter(x=>x.playing):decks.filter(x=>x.ld);d.forEach(x=>x.togglePlay());return}
+  const k=KBY[c];if(!k)return;const d=decks[k[1]];e.preventDefault();
+  let id=k[2];
+  if(e.shiftKey&&(id==='bendDown'||id==='bendUp')){kbTempo(d,id==='bendUp'?1:-1);return}
+  if(e.repeat)return;
+  if(id==='loadSel'){const b=d.root.querySelector('.load');b&&b.click();return}
+  if(/^pad\d$/.test(id)&&e.shiftKey)id='pad'+(+id[3]+4);
+  const m=MID[id+d.L];if(!m||!m.press)return;m.press();kbFlash(d,id+d.L,true);kbDown.set(c,[d,id])});
+document.addEventListener('keyup',e=>{const v=kbDown.get(e.code);if(!v)return;kbDown.delete(e.code);const [d,id]=v,m=MID[id+d.L];m&&m.release&&m.release();kbFlash(d,id+d.L,false)});
+addEventListener('blur',()=>{kbDown.forEach(([d,id])=>{const m=MID[id+d.L];m&&m.release&&m.release();kbFlash(d,id+d.L,false)});kbDown.clear()});
+
+/* ---------- desktop fit: scale the rig so it fills exactly one screen ---------- */
+function fitRig(){const r=$('#rig'),b=document.body,on=!b.classList.contains('ph')&&!b.classList.contains('remote')&&innerWidth>660;
+  b.classList.toggle('fit',on);if(!on){r.style.width=r.style.height=r.style.transform='';return}
+  const av=innerHeight-$('header').offsetHeight;let s=1;
+  for(let i=0;i<3;i++){r.style.width=(innerWidth/s)+'px';r.style.height='1px';const need=r.scrollHeight+2;s=Math.min(1,av/need)}
+  r.style.width=(innerWidth/s)+'px';r.style.height=(av/s)+'px';r.style.transform=s<1?'scale('+s+')':'';b.style.setProperty('--fs',s);requestAnimationFrame(sizeCanvases)}
 
 /* ---------- main loop ---------- */
 const tmp=new Float32Array(512),vuS=[0,0,0,0];
@@ -1650,12 +1721,12 @@ new ResizeObserver(sizeCanvases).observe(document.body);
 const phMq=matchMedia('(pointer:coarse) and (orientation:landscape) and (max-height:540px), (orientation:portrait) and (max-width:700px)');
 function setView(v){document.body.dataset.v=v;$$('#vsw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));LS.set('view',v);requestAnimationFrame(sizeCanvases)}
 function phLayout(){const ph=phMq.matches,ls=innerWidth>innerHeight;document.body.classList.toggle('ph',ph);document.body.classList.toggle('ls',ph&&ls);document.body.classList.toggle('pt',ph&&!ls);
-  document.documentElement.style.setProperty('--hh',$('header').offsetHeight+'px');requestAnimationFrame(sizeCanvases)}
+  document.documentElement.style.setProperty('--hh',$('header').offsetHeight+'px');fitRig();requestAnimationFrame(sizeCanvases)}
 $$('#vsw button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
 setView(LS.get('view','deck'));phLayout();addEventListener('resize',phLayout);phMq.addEventListener&&phMq.addEventListener('change',phLayout);
 $('#bSplit2').addEventListener('click',()=>{$('#bSplit').click();$('#bSplit2').classList.toggle('on',$('#bSplit').classList.contains('on'))});
 $('#bMidi2').addEventListener('click',()=>{closeLayers();$('#bMidi').click()});
-sizeCanvases();renderLib();requestAnimationFrame(frame);
+sizeCanvases();renderLib();requestAnimationFrame(frame);document.fonts&&document.fonts.ready.then(fitRig);
 if(window.claude&&window.claude.use)window.claude.use('downloads').then(x=>{dl=x}).catch(()=>{});
 }
 </script>
