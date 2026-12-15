@@ -518,14 +518,10 @@ async function makeSamples(){
 }
 
 /* ---------- analysis: 3-band waveform, BPM, grid, key ---------- */
-async function analyze(buf){
-  const dur=buf.duration,SR=22050,oc=new OfflineAudioContext(3,Math.ceil(dur*SR),SR);oc.destination.channelInterpretation='discrete';
-  const s=oc.createBufferSource(),mg=oc.createChannelMerger(3),bq=(t,f)=>{const b=oc.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=.707;return b};
-  s.buffer=buf;const l1=bq('lowpass',200),l2=bq('lowpass',200),m1=bq('highpass',200),m2=bq('lowpass',2500),h1=bq('highpass',2500),h2=bq('highpass',2500);
-  s.connect(l1);l1.connect(l2);l2.connect(mg,0,0);s.connect(m1);m1.connect(m2);m2.connect(mg,0,1);s.connect(h1);h1.connect(h2);h2.connect(mg,0,2);mg.connect(oc.destination);s.start();
-  const r=await oc.startRendering(),low=r.getChannelData(0),mid=r.getChannelData(1),high=r.getChannelData(2);
-  const PR=150,nb=Math.ceil(dur*PR),bands=[new Float32Array(nb),new Float32Array(nb),new Float32Array(nb)],src=[low,mid,high];
-  for(let k=0;k<3;k++){const a=src[k],o=bands[k];let mx=1e-6;for(let b=0;b<nb;b++){const s0=Math.floor(b*SR/PR),s1=Math.min(a.length,Math.floor((b+1)*SR/PR));let m=0;for(let j=s0;j<s1;j++){const v=Math.abs(a[j]);if(v>m)m=v}o[b]=m;if(m>mx)mx=m}
+/* analysis: band split is rendered natively (OfflineAudioContext), peaks/BPM/grid/key run in a Web Worker so the playing deck never stutters */
+function anaCore(low,mid,high,mono,SR){
+  const dur=low.length/SR,PR=150,nb=Math.ceil(dur*PR),bands=[new Float32Array(nb),new Float32Array(nb),new Float32Array(nb)],src=[low,mid,high];
+  for(let k=0;k<3;k++){const a=src[k],o=bands[k];let mx=1e-6;for(let b=0;b<nb;b++){const s0=Math.floor(b*SR/PR),s1=Math.min(a.length,Math.floor((b+1)*SR/PR));let m=0;for(let j=s0;j<s1;j++){const v=a[j]<0?-a[j]:a[j];if(v>m)m=v}o[b]=m;if(m>mx)mx=m}
     const sc=.95/mx;for(let b=0;b<nb;b++)o[b]*=sc}
   const FR=200,hop=SR/FR,ne=Math.floor(low.length/hop),env=new Float32Array(ne),on=new Float32Array(ne);
   for(let i=0;i<ne;i++){let s2=0;const a=Math.floor(i*hop),e=Math.floor((i+1)*hop);for(let k=a;k<e;k++)s2+=low[k]*low[k];env[i]=Math.sqrt(s2/(e-a))}
@@ -537,27 +533,37 @@ async function analyze(buf){
   let fb=best;bs=-1;for(let b=best-.6;b<=best+.6;b+=.02){const s=score(b);if(s>bs){bs=s;fb=b}}
   let bpm=Math.abs(fb-Math.round(fb))<.35?Math.round(fb):Math.round(fb*100)/100;if(!(bs>0))bpm=0;
   let grid=0;if(bpm){const P=FR*60/bpm;let bo=0,bv=-1;for(let o=0;o<P;o+=.5){let s=0;for(let x=o;x<ne;x+=P)s+=at(x);if(s>bv){bv=s;bo=o}}grid=bo/FR}
-  let key=null;try{key=detectKey(buf)}catch(e){}
+  let key=null;try{
+    const NOTE=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'],CAM_MAJ=[8,3,10,5,12,7,2,9,4,11,6,1],CAM_MIN=[5,12,7,2,9,4,11,6,1,8,3,10];
+    const PMAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],PMIN=[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+    const N=2048,len=mono.length-1,frames=Math.min(90,Math.floor(len/N)-2);
+    if(frames>=4){const x=new Float32Array(N),win=new Float32Array(N);for(let n=0;n<N;n++)win[n]=.5-.5*Math.cos(2*Math.PI*n/(N-1));
+      const notes=[];for(let m=48;m<84;m++){const w=2*Math.PI*440*Math.pow(2,(m-69)/12)/SR;notes.push([m%12,2*Math.cos(w)])}
+      const chroma=new Float64Array(12),step=Math.floor((len-N)/frames);
+      for(let f=0;f<frames;f++){const off=f*step;for(let n=0;n<N;n++)x[n]=mono[off+n]*win[n];
+        const fc=new Float64Array(12);let tot=0;
+        for(const [pc,co] of notes){let s1=0,s2=0;for(let n=0;n<N;n++){const s=x[n]+co*s1-s2;s2=s1;s1=s}const p=Math.sqrt(Math.max(0,s1*s1+s2*s2-co*s1*s2));fc[pc]+=p;tot+=p}
+        if(tot>0)for(let k=0;k<12;k++)chroma[k]+=fc[k]/tot}
+      const corr=(prof,t)=>{let ma=0,mb=0;for(let k=0;k<12;k++){ma+=chroma[(k+t)%12];mb+=prof[k]}ma/=12;mb/=12;let n=0,da=0,dbb=0;
+        for(let k=0;k<12;k++){const a=chroma[(k+t)%12]-ma,b=prof[k]-mb;n+=a*b;da+=a*a;dbb+=b*b}return n/Math.sqrt(da*dbb+1e-12)};
+      let bv=-2;for(let t=0;t<12;t++){const a=corr(PMAJ,t),b=corr(PMIN,t);if(a>bv){bv=a;key={name:NOTE[t],cam:CAM_MAJ[t]+'B'}}if(b>bv){bv=b;key={name:NOTE[t]+'m',cam:CAM_MIN[t]+'A'}}}}
+  }catch(e){}
   return{bands,PR,bpm,grid,key};
 }
-const NOTE=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
-const CAM_MAJ=[8,3,10,5,12,7,2,9,4,11,6,1],CAM_MIN=[5,12,7,2,9,4,11,6,1,8,3,10];
-const PMAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],PMIN=[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
-function detectKey(buf){
-  const src=buf.getChannelData(0),dec=4,sr=buf.sampleRate/dec,N=2048,len=Math.floor(src.length/dec)-1,frames=Math.min(90,Math.floor(len/N)-2);
-  if(frames<4)return null;
-  const x=new Float32Array(N),win=new Float32Array(N);for(let n=0;n<N;n++)win[n]=.5-.5*Math.cos(2*Math.PI*n/(N-1));
-  const notes=[];for(let m=48;m<84;m++){const w=2*Math.PI*mtof(m)/sr;notes.push([m%12,2*Math.cos(w)])}
-  const chroma=new Float64Array(12),step=Math.floor((len-N)/frames);
-  for(let f=0;f<frames;f++){const off=f*step;for(let n=0;n<N;n++){const j=(off+n)*dec;x[n]=(src[j]+src[j+1]+src[j+2]+src[j+3])*.25*win[n]}
-    const fc=new Float64Array(12);let tot=0;
-    for(const [pc,co] of notes){let s1=0,s2=0;for(let n=0;n<N;n++){const s=x[n]+co*s1-s2;s2=s1;s1=s}const p=Math.sqrt(Math.max(0,s1*s1+s2*s2-co*s1*s2));fc[pc]+=p;tot+=p}
-    if(tot>0)for(let k=0;k<12;k++)chroma[k]+=fc[k]/tot}
-  const corr=(prof,t)=>{let ma=0,mb=0;for(let k=0;k<12;k++){ma+=chroma[(k+t)%12];mb+=prof[k]}ma/=12;mb/=12;let n=0,da=0,dbb=0;
-    for(let k=0;k<12;k++){const a=chroma[(k+t)%12]-ma,b=prof[k]-mb;n+=a*b;da+=a*a;dbb+=b*b}return n/Math.sqrt(da*dbb+1e-12)};
-  let best=null,bv=-2;
-  for(let t=0;t<12;t++){const a=corr(PMAJ,t),b=corr(PMIN,t);if(a>bv){bv=a;best={name:NOTE[t],cam:CAM_MAJ[t]+'B'}}if(b>bv){bv=b;best={name:NOTE[t]+'m',cam:CAM_MIN[t]+'A'}}}
-  return best;
+let AW=null;const awJobs=new Map();let awId=0;
+function anaWorker(){if(AW!==null)return AW;
+  try{const u=URL.createObjectURL(new Blob([anaCore.toString()+'\nonmessage=e=>{const d=e.data,r=anaCore(d.l,d.m,d.h,d.x,d.sr);postMessage({id:d.id,r},r.bands.map(b=>b.buffer))}'],{type:'application/javascript'}));
+    AW=new Worker(u);AW.onmessage=e=>{const j=awJobs.get(e.data.id);if(j){awJobs.delete(e.data.id);j.res(e.data.r)}};
+    AW.onerror=()=>{const js=[...awJobs.values()];awJobs.clear();AW=false;js.forEach(j=>j.res(null))}}catch(e){AW=false}
+  return AW}
+async function analyze(buf){
+  const SR=11025,oc=new OfflineAudioContext(4,Math.ceil(buf.duration*SR),SR);oc.destination.channelInterpretation='discrete';
+  const s=oc.createBufferSource(),mg=oc.createChannelMerger(4),bq=(t,f)=>{const b=oc.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=.707;return b};
+  s.buffer=buf;const l1=bq('lowpass',200),l2=bq('lowpass',200),m1=bq('highpass',200),m2=bq('lowpass',2500),h1=bq('highpass',2500),h2=bq('highpass',2500);
+  s.connect(l1);l1.connect(l2);l2.connect(mg,0,0);s.connect(m1);m1.connect(m2);m2.connect(mg,0,1);s.connect(h1);h1.connect(h2);h2.connect(mg,0,2);s.connect(mg,0,3);mg.connect(oc.destination);s.start();
+  const r=await oc.startRendering(),d={l:r.getChannelData(0).slice(),m:r.getChannelData(1).slice(),h:r.getChannelData(2).slice(),x:r.getChannelData(3).slice(),sr:SR};
+  const w=anaWorker();if(!w)return anaCore(d.l,d.m,d.h,d.x,SR);
+  return new Promise(res=>{const id=++awId;awJobs.set(id,{res,d});w.postMessage(Object.assign({id},d),[d.l.buffer,d.m.buffer,d.h.buffer,d.x.buffer])})
 }
 
 /* ---------- audio engine ---------- */
@@ -802,12 +808,18 @@ build(){
     sp.connect(this.engG);this.engMode='script';this.engUp()});
   this.applyMx();
 }
-engUp(){this.engReady=true;if(this.buf)this.engBuf();const q=this.eq;this.eq=[];q.forEach(m=>this.ep(m))}
+engUp(){this.engReady=true;if(this.buf&&this.engWant)this.engBuf(true);const q=this.eq;this.eq=[];q.forEach(m=>this.ep(m))}
 ep(m){if(!this.engReady){this.eq.push(m);return}if(this.core)(Array.isArray(m)?m:[m]).forEach(x=>this.core.msg(x));else this.eng.port.postMessage(m)}
-engBuf(){const b=this.buf;if(!b)return;const a0=b.getChannelData(0).slice(),a1=b.numberOfChannels>1?b.getChannelData(1).slice():null;
-  if(this.core)this.core.msg({t:'buf',a0:b.getChannelData(0),a1:b.numberOfChannels>1?b.getChannelData(1):null,sr:b.sampleRate});
-  else this.eng.port.postMessage({t:'buf',a0,a1,sr:b.sampleRate},a1?[a0.buffer,a1.buffer]:[a0.buffer])}
+engBuf(sync){const b=this.buf;if(!b||this.engHas)return;
+  if(!this.engReady){this.engWant=true;return}
+  const c0=b.getChannelData(0),c1=b.numberOfChannels>1?b.getChannelData(1):null;
+  if(this.core){this.core.msg({t:'buf',a0:c0,a1:c1,sr:b.sampleRate});this.engHas=true;return}
+  const n=b.length;if(!this._cp||this._cp.b!==b)this._cp={b,a0:new Float32Array(n),a1:c1?new Float32Array(n):null,i:0};
+  const cp=this._cp,fin=()=>{this.eng.port.postMessage({t:'buf',a0:cp.a0,a1:cp.a1,sr:b.sampleRate},cp.a1?[cp.a0.buffer,cp.a1.buffer]:[cp.a0.buffer]);this._cp=null;this.engHas=true};
+  if(sync){cp.a0.set(c0.subarray(cp.i),cp.i);if(c1)cp.a1.set(c1.subarray(cp.i),cp.i);fin();return}
+  const st=()=>{if(this._cp!==cp||this.engHas)return;const e=Math.min(n,cp.i+(1<<19));cp.a0.set(c0.subarray(cp.i,e),cp.i);if(c1)cp.a1.set(c1.subarray(cp.i,e),cp.i);cp.i=e;if(e>=n)fin();else setTimeout(st,8)};st()}
 engCanPlay(){return !(this.keylock&&Math.abs(this.pitch*this.range)>1e-6)}
+dec(){if(this.buf)return true;if(this.ld)toast('Deck '+this.N+' masih menyiapkan lagu, sebentar…');return false}
 busy(){return this.S.on&&this.S.mode!=='play'}
 relK(){return 1-Math.exp(-1/(ctx.sampleRate*(RELT[cfg.rel]||.09)))}
 applyMx(){if(!this.trim)return;const m=this.mx,t=ctx.currentTime,T=.012,iso=v=>v<=-.97?0:v<0?db(v*30):db(v*6);
@@ -828,7 +840,7 @@ applyColor(){if(!this.lp)return;const c=this.mx.color,a=Math.abs(c),T=ctx.curren
 rate(){return 1+this.pitch*this.range}
 curRate(){return this.rate()*this.nudge*this.bendF}
 bpmEff(){return this.bpm*this.rate()}
-dur(){return this.buf?this.buf.duration:0}
+dur(){if(this.buf)return this.buf.duration;const d=this.el.duration;return this.ld&&isFinite(d)?d:0}
 applyRate(){try{this.el.playbackRate=clamp(this.curRate(),.25,4)}catch(e){}this.reanchorBL();if(this.rev)this.ep({t:'mot',tv:-this.curRate()});
   else if(this.S.on&&this.S.mode==='play'){if(this.engCanPlay())this.ep({t:'mot',tv:this.curRate()});else this.engStop(true,true)}}
 pos(){const S=this.S;if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
@@ -857,7 +869,7 @@ slipBegin(){if(this.slipOn&&!this.slipA&&this.playing)this.slipA={p:this.pos(),t
 ghost(){const a=this.slipA;return a?a.p+(performance.now()/1000-a.t)*a.r:null}
 slipEnd(){const g=this.ghost();this.slipA=null;return g}
 /* buffer engine: scratch / reverse / brake / spin / search */
-engStart(mode,v,tv,k){const S=this.S;if(!this.engG)return;this.hoTok++;
+engStart(mode,v,tv,k){const S=this.S;if(!this.engG||!this.buf)return;this.hoTok++;if(!this.engHas)this.engBuf(true);
   if(S.on){S.mode=mode;this.ep({t:'mot',mode,v,tv,k});return}
   const p=this.pos();if(this.bl)this.stopBL(true);S.p=p;S.v=v??0;S.rt=performance.now();S.mode=mode;S.on=true;this.wasPlay=this.playing;
   this.ep({t:'start',p,v:v??0,tv,k,mode});const t=ctx.currentTime;this.engG.gain.cancelScheduledValues(t);this.engG.gain.setValueAtTime(1,t);
@@ -877,17 +889,17 @@ engStop(resume,force){const S=this.S;if(!S.on)return;let p=this.pos();const g=th
 setPitch(v){this.pitch=clamp(v,-1,1);this.applyRate();this.uiPitch();this.pf.set(this.pitch,true);this.syncLoopEngine()}
 uiPitch(){const p=this.pitch*this.range*100;this.$.pv.textContent=(p>0?'+':'')+p.toFixed(2)+'%';this.$.rng.textContent='±'+Math.round(this.range*100)+'%';this.$.rgt.textContent='±'+Math.round(this.range*100);
   this.$.bpm.textContent=this.bpm?this.bpmEff().toFixed(1):'--.-'}
-uiPlay(){const p=this.$.ply;p.classList.toggle('on',this.playing);p.classList.toggle('blink',!this.playing&&!!this.buf);
-  this.$.cue.classList.toggle('on',!this.playing&&!!this.buf&&Math.abs(this.pos()-this.cue)<.06)}
+uiPlay(){const p=this.$.ply;p.classList.toggle('on',this.playing);p.classList.toggle('blink',!this.playing&&!!this.ld);
+  this.$.cue.classList.toggle('on',!this.playing&&!!this.ld&&Math.abs(this.pos()-this.cue)<.06)}
 uiSync(){this.$.sync.classList.toggle('on',this.sync);this.flag('fsy',this.sync)}
 flag(c,on){const f=this.root.querySelector('.'+c);if(f)f.classList.toggle('on',on)}
 play(){ensure();this.playing=true;if(!this.S.on)this.el.play().catch(()=>{});this.syncLoopEngine();this.uiPlay()}
 pause(){if(this.S.on)this.engStop(false);this.playing=false;this.el.pause();this.syncLoopEngine();this.uiPlay()}
-togglePlay(){if(!this.buf)return toast('Muat lagu dulu ke deck '+this.N);
+togglePlay(){if(!this.ld)return toast('Muat lagu dulu ke deck '+this.N);
   if(this.S.on&&(this.S.mode==='brake'||this.S.mode==='spin')){this.playing=true;this.engStop(true);this.uiPlay();return}
   if(this.playing){if(this.rev){this.rev=false;this.$.rev.classList.remove('on');this.flag('frv',false);this.engStop(false)}this.pause()}
   else{this.play();if(this.sync)setTimeout(()=>this.syncTo(),160)}}
-cueDown(){if(!this.buf)return;ensure();const t=this.pos();
+cueDown(){if(!this.ld)return;ensure();const t=this.pos();
   if(this.playing){if(this.S.on)this.engStop(false);this.pause();this.seek(this.cue);this.cueMode=null;this.uiPlay();return}
   if(Math.abs(t-this.cue)<.06){this.el.play().catch(()=>{});this.cueMode='prev';this.$.cue.classList.add('on')}
   else{this.cue=this.quant?this.snap(t):t;if(this.cue<0)this.cue+=60/(this.bpm||120);this.seek(this.cue);this.drawMarks();this.saveMeta();this.uiPlay()}}
@@ -898,7 +910,7 @@ syncTo(){const o=decks[1-this.i];if(!this.bpm||!o.bpm){toast('BPM kedua deck har
   if(Math.abs(p)>this.range){toast('Selisih tempo terlalu jauh untuk sync');return}
   this.setPitch(p/this.range);
   if(o.playing&&this.playing){const d=this.phaseOff();if(d!=null&&Math.abs(d)>.01)this.seek(this.pos()+d*60/this.bpm,true)}}
-phaseOff(){const o=decks[1-this.i];if(!this.bpm||!o.bpm||!o.buf)return null;const ob=60/o.bpm,tb=60/this.bpm;let a=((o.pos()-o.grid)/ob)%1,b=((this.pos()-this.grid)/tb)%1;
+phaseOff(){const o=decks[1-this.i];if(!this.bpm||!o.bpm||!o.ld)return null;const ob=60/o.bpm,tb=60/this.bpm;let a=((o.pos()-o.grid)/ob)%1,b=((this.pos()-this.grid)/tb)%1;
   if(a<0)a+=1;if(b<0)b+=1;let d=a-b;if(d>.5)d-=1;if(d<-.5)d+=1;return d}
 trackKey(){const t=this.track;return t?(t.demo?'demo_'+t.name:t.name+'_'+(t.size||0)):''}
 saveMeta(){if(this.track)LS.set('cue_'+this.trackKey(),{hot:this.hot,bpm:this.bpm,grid:this.grid,cue:this.cue})}
@@ -908,21 +920,34 @@ async load(tr){
   this.$.tt.textContent=tr.name;this.$.ta.textContent='Memuat…';
   try{
     if(tr.demo&&!tr.url){this.$.ta.textContent='Menyiapkan lagu demo…';tr.buf=await makeDemo(tr.demo);tr.url=URL.createObjectURL(wav24(tr.buf))}
-    const buf=tr.buf||await ctx.decodeAudioData(await tr.file.arrayBuffer());
     if(tok!==this.tok)return;
-    this.$.ta.textContent='Menganalisis waveform, BPM dan kunci…';await new Promise(r=>setTimeout(r,30));
-    const ana=tr.ana||await analyze(buf);tr.ana=ana;tr.dur=buf.duration;tr.sr=buf.sampleRate;
-    if(tok!==this.tok)return;
-    this.el.src=tr.url;this.el.load();this.buf=buf;this.track=tr;this.peaks=ana;
-    this.bpm=ana.bpm;this.grid=ana.grid;this.key=ana.key;this.hot=Array(8).fill(null);this.cue=this.grid;if(this.engReady)this.engBuf();
-    const sv=LS.get('cue_'+this.trackKey(),null);
+    Object.assign(this,{buf:null,peaks:null,engHas:false,engWant:false,_cp:null,track:tr,ld:true,key:null,bpm:0,grid:0,cue:0,hot:Array(8).fill(null)});
+    const ana=tr.ana;if(ana){this.peaks=ana;this.bpm=ana.bpm;this.grid=ana.grid;this.key=ana.key;this.cue=ana.grid}
+    const sv=LS.get('cue_'+this.trackKey(),null);this._sv=sv;
     if(sv){if(sv.bpm)this.bpm=sv.bpm;if(sv.grid!=null)this.grid=sv.grid;if(Array.isArray(sv.hot))this.hot=sv.hot.slice(0,8);if(sv.cue!=null)this.cue=sv.cue}
-    this.loop={on:false,s:0,e:0,auto:null,inSet:false};this.slipA=null;this.seekEl(this.cue);
-    this.$.ta.textContent=[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
+    this.el.src=tr.url;this.el.load();this.loop={on:false,s:0,e:0,auto:null,inSet:false};this.slipA=null;this.seekEl(this.cue);
+    this.$.ta.textContent=[tr.artist,ana?'':'Siap diputar · menganalisis…'].filter(Boolean).join(' · ');
     this.$.key.textContent=this.key?this.key.cam+' '+this.key.name:'—';
     this.uiPitch();this.drawOverview();this.drawMarks();this.renderPads();this.uiLoop();this.uiPlay();renderLib();
-    if(!this.bpm)toast('BPM deck '+this.N+' tidak terdeteksi. Pakai TAP untuk mengaturnya.');
+    this.anaP=this.loadBg(tr,tok);
   }catch(e){console.log(e);if(tok===this.tok)this.$.ta.textContent='Gagal membuka file ini. Coba format lain (MP3/WAV/FLAC/M4A).'}
+}
+async loadBg(tr,tok){
+  try{
+    const buf=tr.buf||await ctx.decodeAudioData(await tr.file.arrayBuffer());
+    if(tok!==this.tok)return;
+    this.buf=buf;tr.dur=buf.duration;tr.sr=buf.sampleRate;
+    setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
+    const info=()=>[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
+    if(!tr.ana){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
+      const ana=await analyze(buf);if(ana)tr.ana=ana;if(tok!==this.tok)return;
+      if(ana){const sv=this._sv;this.peaks=ana;this.key=ana.key;
+        if(!(sv&&sv.bpm)){this.bpm=ana.bpm;this.grid=ana.grid}
+        if(!(sv&&sv.cue!=null)&&this.cue===0&&!this.playing&&this.pos()<.05){this.cue=this.grid;this.seek(this.cue)}}}
+    this.$.ta.textContent=info();this.$.key.textContent=this.key?this.key.cam+' '+this.key.name:'—';
+    this.uiPitch();this.drawOverview();this.drawMarks();renderLib();
+    if(!this.bpm)toast('BPM deck '+this.N+' tidak terdeteksi. Pakai TAP untuk mengaturnya.');
+  }catch(e){console.log(e);if(tok===this.tok&&!this.playing){this.$.ta.textContent='Gagal membuka file ini. Coba format lain (MP3/WAV/FLAC/M4A).'}}
 }
 drawOverview(){const cv=this.$.ovc,W=cv.width=Math.max(1,cv.clientWidth*DPR()),H=cv.height=Math.max(1,cv.clientHeight*DPR()),g=cv.getContext('2d');
   g.clearRect(0,0,W,H);const p=this.peaks;if(!p)return;const nb=p.bands[0].length,cols=['#2f7bff','#ffa22b','#f4f4f4'],sc=[.98,.72,.45];
@@ -938,7 +963,7 @@ renderPads(){this.padEls.forEach((b,i)=>{let txt='',set=false,pc='#555';
     b.textContent=txt;b.classList.toggle('set',set);b.style.setProperty('--pc',pc);b.classList.toggle('del',this.shift&&(this.pm==='cue'&&this.hot[i]!=null||this.pm==='smp'))})}
 padDown(i){ensure();const b=this.padEls[i];b.classList.add('hit');
   if(this.pm==='smp'){if(this.shift){smpTarget=i;$('#fsmp').click();return}playSample(i);return}
-  if(!this.buf)return toast('Muat lagu dulu ke deck '+this.N);
+  if(!this.ld)return toast('Muat lagu dulu ke deck '+this.N);
   const t=this.pos();
   if(this.pm==='cue'){
     if(this.shift){if(this.hot[i]!=null){this.hot[i]=null;this.saveMeta();this.drawMarks();this.renderPads()}return}
@@ -948,10 +973,10 @@ padDown(i){ensure();const b=this.padEls[i];b.classList.add('hit');
   else if(this.pm==='jump')this.jump(JMP[i])}
 padUp(i){const b=this.padEls[i];setTimeout(()=>b.classList.remove('hit'),60);
   if(this.padPrev===i){this.padPrev=-1;if(!this.playing){this.el.pause();this.seek(this.hot[i])}}}
-jump(beats){if(!this.buf)return;if(!this.bpm)return toast('BPM belum ada');const d=beats*60/this.bpm;if(this.loop.on){this.loop.s+=d;this.loop.e+=d}this.seek(this.pos()+d,true)}
+jump(beats){if(!this.ld)return;if(!this.bpm)return toast('BPM belum ada');const d=beats*60/this.bpm;if(this.loop.on){this.loop.s+=d;this.loop.e+=d}this.seek(this.pos()+d,true)}
 setLoop(s,e,auto){this.loop={on:true,s,e,auto,inSet:true};this.slipBegin();if(this.bl){this.stopBL(true);}this.syncLoopEngine();this.uiLoop()}
 exitLoop(){if(!this.loop.on)return;this.loop.on=false;this.syncLoopEngine();const g=this.slipEnd();if(g!=null)this.seek(g);this.uiLoop()}
-autoLoop(beats){if(!this.buf)return;if(!this.bpm)return toast('BPM belum ada, gunakan TAP dulu');
+autoLoop(beats){if(!this.ld)return;if(!this.bpm)return toast('BPM belum ada, gunakan TAP dulu');
   if(this.loop.on&&this.loop.auto===beats)return this.exitLoop();
   const bl=60/this.bpm,t=this.pos(),s=this.quant?this.floorBeat(t):t;this.lb=beats;this.setLoop(s,s+beats*bl,beats)}
 resizeLoop(f){this.lb=clamp(this.lb*f,1/32,64);if(this.loop.on){this.loop.e=this.loop.s+(this.loop.e-this.loop.s)*f;if(this.loop.auto)this.loop.auto=this.lb;
@@ -978,29 +1003,29 @@ ui(){
   r.querySelectorAll('.pm button').forEach(b=>btn(b,()=>{this.pm=b.dataset.m;r.querySelectorAll('.pm button').forEach(x=>x.classList.toggle('on',x===b));this.renderPads()},null,'mode_'+b.dataset.m+L));
   const pads=q('.pads');this.padEls=[];
   for(let i=0;i<8;i++){const b=document.createElement('button');b.className='pad';pads.append(b);this.padEls.push(b);btn(b,()=>this.padDown(i),()=>this.padUp(i),'pad'+(i+1)+L)}
-  btn(q('.lin'),()=>{if(!this.buf)return;const t=this.pos();this.loop.s=Math.max(0,this.quant?this.snap(t):t);this.loop.inSet=true;toast('Loop IN deck '+N)},null,'loopIn'+L);
-  btn(q('.lout'),()=>{if(!this.buf||!this.loop.inSet)return toast('Tekan IN dulu');const t=this.pos();let e=this.quant?this.snap(t):t;
+  btn(q('.lin'),()=>{if(!this.ld)return;const t=this.pos();this.loop.s=Math.max(0,this.quant?this.snap(t):t);this.loop.inSet=true;toast('Loop IN deck '+N)},null,'loopIn'+L);
+  btn(q('.lout'),()=>{if(!this.ld||!this.loop.inSet)return toast('Tekan IN dulu');const t=this.pos();let e=this.quant?this.snap(t):t;
     if(e<=this.loop.s+.05)e=this.loop.s+60/(this.bpm||120);if(this.bpm)this.lb=Math.round((e-this.loop.s)/(60/this.bpm)*100)/100;this.setLoop(this.loop.s,e,null)},null,'loopOut'+L);
   btn(q('.lhalf'),()=>this.resizeLoop(.5),null,'loopHalf'+L);btn(q('.ldbl'),()=>this.resizeLoop(2),null,'loopDouble'+L);
   btn(this.$.lon,()=>{if(this.loop.on)this.exitLoop();else if(this.loop.e>this.loop.s&&!this.loop.auto)this.setLoop(this.loop.s,this.loop.e,null);else this.autoLoop(this.lb)},null,'loop'+L);
   btn(q('.bjb'),()=>this.jump(-4),null,'jumpBack'+L);btn(q('.bjf'),()=>this.jump(4),null,'jumpFwd'+L);
-  const srch=(cls,dir)=>btn(q('.'+cls),()=>{if(!this.buf)return;ensure();if(this.busy())return;this.engStart('srch',dir*4,dir*4,.02)},()=>{if(this.S.mode==='srch')this.engStop(true)},'search'+(dir>0?'Fwd':'Back')+L);
+  const srch=(cls,dir)=>btn(q('.'+cls),()=>{if(!this.dec())return;ensure();if(this.busy())return;this.engStart('srch',dir*4,dir*4,.02)},()=>{if(this.S.mode==='srch')this.engStop(true)},'search'+(dir>0?'Fwd':'Back')+L);
   srch('srb',-1);srch('srf',1);
-  btn(this.$.rev,()=>{if(!this.buf)return;ensure();if(!this.rev){if(!this.playing)return toast('REV bekerja saat lagu diputar');if(this.busy())return;this.slipBegin();this.engStart('rev',-this.curRate(),-this.curRate(),.01);this.rev=true}
+  btn(this.$.rev,()=>{if(!this.rev&&!this.dec())return;ensure();if(!this.rev){if(!this.playing)return toast('REV bekerja saat lagu diputar');if(this.busy())return;this.slipBegin();this.engStart('rev',-this.curRate(),-this.curRate(),.01);this.rev=true}
     else{this.rev=false;this.engStop(true)}this.$.rev.classList.toggle('on',this.rev);this.flag('frv',this.rev)},null,'reverse'+L);
-  btn(q('.brk'),()=>{if(!this.buf||!this.playing||this.busy())return;ensure();this.engStart('brake',this.curRate(),0,1-Math.exp(-1/(ctx.sampleRate*.38)))},null,'brake'+L);
-  btn(q('.spn'),()=>{if(!this.buf||this.busy())return;ensure();this.engStart('spin',-4.5,0,1-Math.exp(-1/(ctx.sampleRate*.55)))},null,'spin'+L);
-  btn(q('.tap'),()=>{if(!this.buf)return;const n=performance.now();this.taps=this.taps.filter(x=>n-x<2500);this.taps.push(n);
+  btn(q('.brk'),()=>{if(!this.dec()||!this.playing||this.busy())return;ensure();this.engStart('brake',this.curRate(),0,1-Math.exp(-1/(ctx.sampleRate*.38)))},null,'brake'+L);
+  btn(q('.spn'),()=>{if(!this.dec()||this.busy())return;ensure();this.engStart('spin',-4.5,0,1-Math.exp(-1/(ctx.sampleRate*.55)))},null,'spin'+L);
+  btn(q('.tap'),()=>{if(!this.ld)return;const n=performance.now();this.taps=this.taps.filter(x=>n-x<2500);this.taps.push(n);
     if(this.taps.length>=4){const iv=(this.taps[this.taps.length-1]-this.taps[0])/(this.taps.length-1);this.bpm=Math.round(60000/iv/this.rate()*10)/10;this.grid=this.pos();this.uiPitch();this.saveMeta()}
     else toast('Ketuk TAP mengikuti ketukan ('+this.taps.length+'/4)')},null,'tap'+L);
   btn(q('.hb'),()=>{if(this.bpm){this.bpm/=2;this.uiPitch();this.saveMeta()}},null,'bpmHalf'+L);
   btn(q('.dbb'),()=>{if(this.bpm){this.bpm*=2;this.uiPitch();this.saveMeta()}},null,'bpmDouble'+L);
-  btn(q('.grd'),()=>{if(!this.buf||!this.bpm)return;const bl=60/this.bpm;this.grid=this.pos()%bl;this.saveMeta();toast('Grid: posisi sekarang jadi ketukan 1')},null,'grid'+L);
+  btn(q('.grd'),()=>{if(!this.ld||!this.bpm)return;const bl=60/this.bpm;this.grid=this.pos()%bl;this.saveMeta();toast('Grid: posisi sekarang jadi ketukan 1')},null,'grid'+L);
   q('.load').addEventListener('click',()=>{loadTarget=this.i;$('#fload').click()});
-  const ov=q('.ov');ov.addEventListener('pointerdown',e=>{if(!this.buf)return;const b=ov.getBoundingClientRect();this.seek((e.clientX-b.left)/b.width*this.dur())});
+  const ov=q('.ov');ov.addEventListener('pointerdown',e=>{if(!this.ld)return;const b=ov.getBoundingClientRect();this.seek((e.clientX-b.left)/b.width*this.dur())});
   /* jog: top plate = platter locked to your finger (33⅓ rpm, 1 turn = 1.8 s), outer ring = pitch bend, like a CDJ */
   const jog=this.$.jog,SPR=1.8;
-  jog.addEventListener('pointerdown',e=>{if(!this.buf)return;ensure();e.preventDefault();try{jog.setPointerCapture(e.pointerId)}catch(_){}
+  jog.addEventListener('pointerdown',e=>{if(!this.dec())return;ensure();e.preventDefault();try{jog.setPointerCapture(e.pointerId)}catch(_){}
     if(this.jg||this.busy()&&!['scr','rel'].includes(this.S.mode))return;
     const b=jog.getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2,rr=Math.hypot(e.clientX-cx,e.clientY-cy)/(b.width/2);
     const ring=rr>.84,scratch=!ring&&(this.vinyl||!this.playing);
@@ -1025,7 +1050,7 @@ ui(){
   this.renderPads();this.uiPitch();this.uiLoop();this.uiPlay();
 }
 tick(now,fno){
-  if(!this.buf)return;let t=this.pos();const L=this.loop;
+  if(!this.ld)return;let t=this.pos();const L=this.loop;
   if(L.on&&!this.S.on&&!this.bl&&L.e>L.s&&t>=L.e-.004){const nt=L.s+Math.max(0,(t-L.e)%(L.e-L.s));this.seekEl(nt);t=nt}
   const S=this.S;
   if(S.on&&S.mode==='rel'&&Math.abs(S.v-this.curRate())<.01)this.engStop(true);
@@ -1053,7 +1078,7 @@ tick(now,fno){
 let zoomSec=LS.get('zoom',6);
 function drawZoom(d){
   const cv=d.$.zw,W=cv.width,H=cv.height,g=cv.getContext('2d'),r=DPR();g.fillStyle='#020305';g.fillRect(0,0,W,H);
-  if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText('Tidak ada lagu',10*r,H/2+5*r);return}
+  if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',10*r,H/2+5*r);return}
   const p=d.peaks,nb=p.bands[0].length,t=d.pos(),Vs=zoomSec*d.rate(),t0=t-Vs/2,k=Vs/W,mid=H/2,stp=Math.max(1,Math.round(1.5*r));
   if(d.loop.on||d.loop.e>d.loop.s){const x0=(d.loop.s-t0)/k,x1=(d.loop.e-t0)/k;g.fillStyle=d.loop.on?'rgba(255,210,63,.18)':'rgba(255,255,255,.05)';g.fillRect(x0,0,x1-x0,H)}
   const cols=['#2f7bff','#ffa22b','#f4f4f4'],sc=[.98,.7,.42];
