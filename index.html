@@ -391,6 +391,11 @@ body.learning [data-mid]{outline:1px dashed #ffd23f88;outline-offset:2px}
 .ld[data-d="0"]{background:var(--A)}.ld[data-d="1"]{background:var(--B)}
 [hidden]{display:none!important}
 .ld.sadd{background:#c9ccd3}
+.ld.ic{width:34px;background:#2a2d33;color:var(--ink);border:1px solid #3a3d44}
+#plName{flex:1 1 200px;min-height:40px;border-radius:9px;border:1px solid var(--ln);background:var(--well);color:var(--ink);padding:0 10px;font-size:16px}
+.plbar select{flex:1 1 160px}
+.pop{position:fixed;z-index:60;background:#22252b;border:1px solid var(--ln);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:180px;box-shadow:0 10px 30px #000a}
+.pop button{min-height:38px;text-align:left;padding:0 10px;border-radius:7px;border:0;background:#2c3037}
 .sh input[type=url],.sh #sJid{flex:1 1 220px;min-height:40px;border-radius:9px;border:1px solid var(--ln);background:var(--well);color:var(--ink);padding:0 10px;font-size:16px}
 .sh select{min-height:40px;border-radius:9px;border:1px solid var(--ln);background:var(--p2);color:var(--ink);padding:0 8px;font-size:16px}
 .prov{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
@@ -416,8 +421,10 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <div class="tabs"><button data-t="mine" class="on">Lagu saya</button><button data-t="stream">Streaming</button><button data-t="free">Musik gratis</button></div>
   <div id="tMine">
     <div class="sh"><input type="search" id="q" placeholder="Cari lagu…"><label class="tb" tabindex="0">+ Tambah lagu<input type="file" id="fi" accept="audio/*,.mp3,.wav,.aiff,.aif,.m4a,.aac,.ogg,.flac" multiple hidden></label></div>
+    <div class="sh plbar"><select id="plSel" aria-label="Playlist"></select><button class="tb" id="plNew">+ Playlist</button><button class="tb" id="plRen">Ganti nama</button><button class="tb" id="plDel">Hapus</button></div>
+    <div class="sh" id="plEdit" hidden><input id="plName" maxlength="40" placeholder="Nama playlist" aria-label="Nama playlist"><button class="tb" id="plOk">Simpan</button><button class="tb" id="plCancel">Batal</button></div>
     <div id="list"></div>
-    <p class="note">Lagu diputar langsung dari perangkatmu dan tidak diunggah ke mana pun. WAV/FLAC/AIFF 24-bit didekode penuh dalam 32-bit float. Format yang bisa dibuka tergantung browser.</p>
+    <p class="note">Lagu dan playlist tersimpan di browser ini (tidak diunggah ke mana pun), jadi tetap ada setelah halaman dibuka lagi. Menghapus data situs di browser akan ikut menghapusnya. WAV/FLAC/AIFF 24-bit didekode penuh dalam 32-bit float. Format yang bisa dibuka tergantung browser.</p>
   </div>
   <div id="tStream" hidden>
     <div class="sh"><select id="sSrc" aria-label="Sumber streaming"><option value="audius">Audius</option><option value="jamendo">Jamendo</option></select><input type="search" id="sq" placeholder="Cari lagu atau artis…"><button class="tb" id="sGo">Cari</button></div>
@@ -1313,14 +1320,49 @@ const tracks=[
   {id:'d4',name:'Deep Hours',artist:'Demo Mixdeck · Deep house',demo:{bpm:120,style:'deep',chords:[[52,55,59,62],[48,52,55,59],[50,53,57,60],[47,50,54,57]],roots:[40,36,38,35]}}];
 let loadTarget=0,tid=0;
 function addFiles(files){const added=[];for(const f of files){if(!/^audio\//.test(f.type)&&!/\.(mp3|wav|aiff?|m4a|aac|ogg|oga|flac|opus|webm)$/i.test(f.name))continue;
-  const t={id:'f'+(++tid),name:f.name.replace(/\.[^.]+$/,''),artist:'',file:f,size:f.size,url:URL.createObjectURL(f)};tracks.push(t);added.push(t)}
+  const t={id:'f'+(++tid),name:f.name.replace(/\.[^.]+$/,''),artist:'',file:f,size:f.size,added:Date.now()};const ex=tracks.find(x=>tkey(x)===tkey(t));if(ex){added.push(ex);continue}
+  t.url=URL.createObjectURL(f);tracks.push(t);added.push(t);saveTrackFile(t);const pl=PL.get(PL.cur);if(pl&&!pl.keys.includes(tkey(t))){pl.keys.push(tkey(t));PL.save()}}
   renderLib();added.forEach(queueAna);if(!added.length)toast('Tidak ada file audio yang dikenali');return added}
 let _rl=0;function renderLibSoon(){const n=performance.now();if(n-_rl>250){_rl=n;renderLib()}else{clearTimeout(renderLibSoon.t);renderLibSoon.t=setTimeout(renderLib,260)}}
-function renderLib(){const q=($('#q').value||'').toLowerCase();
-  $('#list').innerHTML=tracks.filter(t=>!q||t.name.toLowerCase().includes(q)).map(t=>{
+function renderLib(){const q=($('#q').value||'').toLowerCase(),pl=PL.get(PL.cur);if(!pl)PL.cur='all';
+  $('#plSel').innerHTML='<option value="all">Semua lagu ('+tracks.length+')</option>'+PL.lists.map(l=>'<option value="'+esc(l.id)+'">'+esc(l.name)+' ('+l.keys.length+')</option>').join('');$('#plSel').value=pl?pl.id:'all';
+  $('#plRen').hidden=$('#plDel').hidden=!pl;
+  const list=pl?pl.keys.map(k=>tracks.find(t=>tkey(t)===k)).filter(Boolean):tracks;
+  $('#list').innerHTML=list.filter(t=>!q||t.name.toLowerCase().includes(q)).map((t,i)=>{
     const a=t.ana,st=t.dl?'Mengunduh '+t.dl:t.anaSt||'',meta=[t.artist,t.dur?fmt2(t.dur):'',a&&a.bpm?a.bpm+' BPM':'',a&&a.key?a.key.cam+' '+a.key.name:'',t.sr?(t.sr/1000).toFixed(1)+' kHz':'',st].filter(Boolean).join(' · ')||(t.demo?'Demo · dianalisis saat dimuat':'Belum dianalisis');
-    return '<div class="row"><div class="ri"><b>'+esc(t.name)+'</b><span>'+esc(meta)+'</span></div><button class="ld" data-id="'+esc(t.id)+'" data-d="0">1</button><button class="ld" data-id="'+esc(t.id)+'" data-d="1">2</button></div>'}).join('')||'<p class="note">Tidak ada lagu yang cocok.</p>'}
-$('#list').addEventListener('click',e=>{const b=e.target.closest('.ld');if(!b)return;const t=tracks.find(x=>x.id===b.dataset.id);if(t)decks[+b.dataset.d].load(t)});
+    const id=esc(t.id),tools=pl?'<button class="ld ic" data-a="up" data-id="'+id+'" aria-label="Naik">↑</button><button class="ld ic" data-a="dn" data-id="'+id+'" aria-label="Turun">↓</button><button class="ld ic" data-a="out" data-id="'+id+'" aria-label="Keluarkan dari playlist">−</button>'
+      :'<button class="ld ic" data-a="pl" data-id="'+id+'" aria-label="Tambah ke playlist">+</button>'+(t.demo?'':'<button class="ld ic" data-a="rm" data-id="'+id+'" aria-label="Hapus dari Pustaka">×</button>');
+    return '<div class="row"><div class="ri"><b>'+(pl?(i+1)+'. ':'')+esc(t.name)+'</b><span>'+esc(meta)+'</span></div>'+tools+'<button class="ld" data-id="'+id+'" data-d="0">1</button><button class="ld" data-id="'+id+'" data-d="1">2</button></div>'}).join('')
+    ||'<p class="note">'+(pl?'Playlist ini masih kosong. Buka “Semua lagu” lalu tekan + di lagu untuk menambahkannya.':'Tidak ada lagu yang cocok.')+'</p>'}
+function closePop(){const p=$('.pop');if(p)p.remove()}
+function plPop(btnEl,t){closePop();const k=tkey(t),p=document.createElement('div');p.className='pop';
+  p.innerHTML=(PL.lists.length?PL.lists.map(l=>'<button data-p="'+esc(l.id)+'">'+(l.keys.includes(k)?'✓ ':'')+esc(l.name)+'</button>').join(''):'<span class="note" style="padding:4px 6px">Belum ada playlist.</span>')+'<button data-p="new">+ Playlist baru…</button>';
+  document.body.append(p);const r=btnEl.getBoundingClientRect();p.style.top=Math.min(innerHeight-p.offsetHeight-8,r.bottom+4)+'px';p.style.left=Math.max(8,Math.min(innerWidth-p.offsetWidth-8,r.right-p.offsetWidth))+'px';
+  p.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;closePop();
+    if(b.dataset.p==='new'){plAsk('new',t);return}const l=PL.get(b.dataset.p);if(!l)return;
+    if(l.keys.includes(k)){l.keys=l.keys.filter(x=>x!==k);toast('Dikeluarkan dari '+l.name)}else{l.keys.push(k);toast('Ditambahkan ke '+l.name)}PL.save();renderLib()})}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.pop,[data-a=pl]'))closePop()},true);
+let plMode=null,plFor=null;
+function plAsk(mode,t){plMode=mode;plFor=t||null;$('#plEdit').hidden=false;const pl=PL.get(PL.cur);$('#plName').value=mode==='ren'&&pl?pl.name:'';$('#plName').focus()}
+$('#plNew').addEventListener('click',()=>plAsk('new'));$('#plRen').addEventListener('click',()=>plAsk('ren'));
+$('#plCancel').addEventListener('click',()=>{$('#plEdit').hidden=true});
+const plOk=()=>{const v=$('#plName').value.trim();if(!v)return toast('Isi nama playlist');
+  if(plMode==='ren'){const l=PL.get(PL.cur);if(l)l.name=v.slice(0,40)}else{const l=PL.add(v);if(plFor){l.keys.push(tkey(plFor));toast('Playlist “'+l.name+'” dibuat')}}
+  PL.save();$('#plEdit').hidden=true;renderLib()};
+$('#plOk').addEventListener('click',plOk);$('#plName').addEventListener('keydown',e=>{if(e.key==='Enter')plOk()});
+let plDelArm=0;$('#plDel').addEventListener('click',()=>{const l=PL.get(PL.cur);if(!l)return;const n=performance.now();
+  if(n-plDelArm>2500){plDelArm=n;toast('Tekan Hapus sekali lagi untuk menghapus playlist “'+l.name+'”. Lagunya tetap ada di Pustaka.');return}
+  PL.lists=PL.lists.filter(x=>x!==l);PL.cur='all';PL.save();renderLib();toast('Playlist dihapus')});
+$('#plSel').addEventListener('change',()=>{PL.cur=$('#plSel').value;PL.save();$('#plEdit').hidden=true;renderLib()});
+let rmArm={id:null,t:0};
+$('#list').addEventListener('click',e=>{const b=e.target.closest('.ld');if(!b)return;const t=tracks.find(x=>x.id===b.dataset.id);if(!t)return;
+  const a=b.dataset.a,pl=PL.get(PL.cur),k=tkey(t);
+  if(!a){decks[+b.dataset.d].load(t);return}
+  if(a==='pl')return plPop(b,t);
+  if(a==='rm'){const n=performance.now();if(rmArm.id!==t.id||n-rmArm.t>2500){rmArm={id:t.id,t:n};toast('Tekan × sekali lagi untuk menghapus “'+t.name+'” dari Pustaka');return}removeTrack(t);return}
+  if(!pl)return;const i=pl.keys.indexOf(k);if(i<0)return;
+  if(a==='out')pl.keys.splice(i,1);else if(a==='up'&&i>0)[pl.keys[i-1],pl.keys[i]]=[pl.keys[i],pl.keys[i-1]];else if(a==='dn'&&i<pl.keys.length-1)[pl.keys[i+1],pl.keys[i]]=[pl.keys[i],pl.keys[i+1]];
+  PL.save();renderLib()});
 $('#q').addEventListener('input',renderLib);
 $('#fi').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
 $('#fload').addEventListener('change',e=>{const a=addFiles(e.target.files);e.target.value='';if(a[0])decks[loadTarget].load(a[0])});
@@ -1336,9 +1378,28 @@ $('#bHelp').addEventListener('click',()=>openLayer('help'));
 
 /* ---------- background analysis on import (cached in IndexedDB) ---------- */
 function tkey(t){return t.key||(t.demo?'demo_'+t.name:t.name+'_'+(t.size||0))}
-const IDB={p:null,open(){if(!this.p)this.p=new Promise(r=>{try{const q=indexedDB.open('mixdeck',1);q.onupgradeneeded=()=>q.result.createObjectStore('ana');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}});return this.p},
-  async get(k){const db=await this.open();if(!db)return null;return new Promise(r=>{try{const q=db.transaction('ana').objectStore('ana').get(k);q.onsuccess=()=>r(q.result||null);q.onerror=()=>r(null)}catch(e){r(null)}})},
-  async set(k,v){const db=await this.open();if(!db)return;try{db.transaction('ana','readwrite').objectStore('ana').put(v,k)}catch(e){}}};
+const IDB={p:null,open(){if(!this.p)this.p=new Promise(r=>{try{const q=indexedDB.open('mixdeck',2);
+    q.onupgradeneeded=()=>{const db=q.result;['ana','files'].forEach(n=>{if(!db.objectStoreNames.contains(n))db.createObjectStore(n)})};q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}});return this.p},
+  async get(k,st='ana'){const db=await this.open();if(!db)return null;return new Promise(r=>{try{const q=db.transaction(st).objectStore(st).get(k);q.onsuccess=()=>r(q.result||null);q.onerror=()=>r(null)}catch(e){r(null)}})},
+  async set(k,v,st='ana'){const db=await this.open();if(!db)return false;return new Promise(r=>{try{const tx=db.transaction(st,'readwrite');tx.objectStore(st).put(v,k);tx.oncomplete=()=>r(true);tx.onerror=tx.onabort=()=>r(false)}catch(e){r(false)}})},
+  async del(k,st){const db=await this.open();if(!db)return;try{db.transaction(st,'readwrite').objectStore(st).delete(k)}catch(e){}},
+  async all(st){const db=await this.open();if(!db)return[];return new Promise(r=>{try{const q=db.transaction(st).objectStore(st).getAll();q.onsuccess=()=>r(q.result||[]);q.onerror=()=>r([])}catch(e){r([])}})}};
+/* library persistence: audio files are kept in IndexedDB so the library survives reloads */
+async function saveTrackFile(t){if(!t.file||t.demo)return;try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+  const ok=await IDB.set(tkey(t),{key:tkey(t),name:t.name,artist:t.artist||'',size:t.size||0,remote:t.remote||null,added:t.added||Date.now(),blob:t.file},'files');
+  if(!ok)toast('Penyimpanan browser penuh: “'+t.name+'” tidak tersimpan permanen')}
+async function restoreLib(){const rows=await IDB.all('files');rows.sort((a,b)=>(a.added||0)-(b.added||0));
+  for(const r of rows){if(!r||!r.blob||tracks.some(t=>tkey(t)===r.key))continue;
+    const t={id:'f'+(++tid),key:r.key,name:r.name,artist:r.artist,size:r.size,remote:r.remote||undefined,added:r.added,file:r.blob,url:URL.createObjectURL(r.blob)};
+    tracks.push(t);queueAna(t)}
+  renderLib()}
+async function removeTrack(t){if(decks.some(d=>d.track===t&&d.playing))return toast('Lagu ini sedang diputar');
+  const k=tkey(t);tracks.splice(tracks.indexOf(t),1);IDB.del(k,'files');PL.lists.forEach(l=>{l.keys=l.keys.filter(x=>x!==k)});PL.save();renderLib()}
+/* playlists: names + ordered track keys, saved in localStorage */
+const PL={lists:LS.get('playlists',[]),cur:LS.get('plCur','all'),
+  save(){LS.set('playlists',this.lists);LS.set('plCur',this.cur)},
+  get(id){return this.lists.find(l=>l.id===id)},
+  add(name){const l={id:'p'+Date.now().toString(36),name:name.slice(0,40),keys:[]};this.lists.push(l);this.cur=l.id;this.save();return l}};
 function packAna(a,t){return{v:1,PR:a.PR,bpm:a.bpm,grid:a.grid,key:a.key,dur:t.dur,sr:t.sr,b:a.bands.map(x=>{const u=new Uint8Array(x.length);for(let i=0;i<x.length;i++)u[i]=Math.round(Math.min(1,x[i])*255);return u})}}
 function unpackAna(c){return{PR:c.PR,bpm:c.bpm,grid:c.grid,key:c.key,bands:c.b.map(u=>{const f=new Float32Array(u.length);for(let i=0;i<u.length;i++)f[i]=u[i]/255;return f})}}
 let bufHold={t:null,b:null};
@@ -1359,6 +1420,7 @@ async function aqRun(){if(aqBusy)return;aqBusy=true;
     renderLibSoon()}
   aqBusy=false}
 
+if(!/^#remote-/.test(location.hash))restoreLib();
 /* ---------- streaming sources ---------- */
 const AUD='https://api.audius.co/v1',APPN='mixdeck';
 const STREAM={
@@ -1377,7 +1439,7 @@ async function fetchTrack(t){try{t.dl='0%';renderLibSoon();const r=await fetch(t
     const len=+r.headers.get('content-length')||0,rd=r.body&&r.body.getReader?r.body.getReader():null;let blob;
     if(rd){const parts=[];let got=0;for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;t.dl=len?Math.round(got/len*100)+'%':(got/1048576).toFixed(1)+' MB';renderLibSoon()}
       blob=new Blob(parts,{type:r.headers.get('content-type')||'audio/mpeg'})}else blob=await r.blob();
-    t.file=blob;t.size=blob.size;t.url=URL.createObjectURL(blob);t.dl=null}
+    t.file=blob;t.size=blob.size;t.url=URL.createObjectURL(blob);t.dl=null;saveTrackFile(t)}
   catch(e){t.dl=null;t.err=true;t.anaSt='Gagal diunduh';renderLibSoon();throw e}}
 const netMsg='Tidak bisa terhubung ke sumber streaming. Kalau Mixdeck dibuka di dalam Claude, koneksi ke situs lain memang diblokir: hosting Mixdeck sendiri (misalnya di GitHub Pages) supaya streaming jalan. Kalau sudah dihosting, cek koneksi internet.';
 function renderStream(){$('#sList').innerHTML=sRes.length?sRes.map((o,i)=>'<div class="row"><div class="ri"><b>'+esc(o.name)+'</b><span>'+esc([o.artist,o.dur?fmt2(o.dur):''].filter(Boolean).join(' · '))+'</span></div><button class="ld sadd" data-i="'+i+'" aria-label="Tambah ke Pustaka">+</button><button class="ld" data-i="'+i+'" data-d="0">1</button><button class="ld" data-i="'+i+'" data-d="1">2</button></div>').join(''):'<p class="note">Tidak ada hasil.</p>'}
