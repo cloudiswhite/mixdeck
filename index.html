@@ -742,8 +742,10 @@ function fader(el,o){
 
 /* ---------- synth helpers ---------- */
 function noiseBuf(c,dur){const b=c.createBuffer(1,Math.ceil(c.sampleRate*dur),c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return b}
-function impulse(c,sec,decay=2.5,pre=0){const r=c.sampleRate,n=Math.floor(r*sec),b=c.createBuffer(2,n,r),p=Math.floor(pre*r);
-  for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let lp=0;for(let i=p;i<n;i++){lp+=( (Math.random()*2-1)-lp)*.6;d[i]=lp*Math.pow(1-(i-p)/(n-p),decay)}}return b}
+function impulse(c,sec,decay=2.5,pre=0){const r=c.sampleRate,n=Math.floor(r*sec),b=c.createBuffer(2,n,r),p=Math.floor(pre*r),m=n-p,k=6.9*(decay/2.5)/m,fi=.006*r;
+  for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let l1=0,l2=0;
+    for(let i=p;i<n;i++){const x=i-p,t=x/m,a=.9-.78*Math.sqrt(t);l1+=((Math.random()*2-1)-l1)*a;l2+=(l1-l2)*a;
+      d[i]=l2*Math.exp(-x*k)*Math.min(1,x/fi)*(t>.9?(1-t)*10:1)*(x<.07*r?.7+x/(.07*r)*.3:1)}}return b}
 function crushCurve(bits){const n=4096,c=new Float32Array(n),st=Math.pow(2,bits-1);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.round(x*st)/st}return c}
 function satCurve(k){const n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/511.5-1;c[i]=Math.tanh(x*k)/Math.tanh(k)}return c}
 const mtof=m=>440*Math.pow(2,(m-69)/12);
@@ -982,10 +984,11 @@ const BFDEF={delay:5,echo:3,ping:3,spiral:3,tape:4,reverb:5,trans:2,flanger:8,ph
 const BS=Object.assign({fx:'echo',bi:3,ch:'M',on:false,lvl:.6,prm:.5},LS.get('bfx',{}),{on:false});
 const BF={E:null,
 build(){const c=ctx,g=()=>c.createGain(),E={};this.send=g();this.send.gain.value=0;this.wet=g();this.wet.gain.value=0;
-  const dly=(i,fbv,flt)=>{const d=c.createDelay(8),fb=g();fb.gain.value=fbv;i.connect(d);let tail=d;if(flt){d.connect(flt);tail=flt}tail.connect(fb);fb.connect(d);return{d,fb,tail}};
+  const bq=(t,f,q)=>{const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q??.6;return b};
+  const dly=(i,fbv,flt)=>{const d=c.createDelay(8),fb=g();fb.gain.value=fbv;i.connect(d);let tail=d;if(flt){const fs=[].concat(flt);d.connect(fs[0]);for(let k=1;k<fs.length;k++)fs[k-1].connect(fs[k]);tail=fs[fs.length-1]}tail.connect(fb);fb.connect(d);return{d,fb,tail}};
   const bt=(d,t)=>d.delayTime.setTargetAtTime(Math.min(7.9,t),c.currentTime,.03);
-  {const i=g(),x=dly(i,.3);E.delay={in:i,out:x.d,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=p*.7;return 'FB '+Math.round(p*70)+'%'}}}
-  {const i=g(),f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=3600;const x=dly(i,.6,f);E.echo={in:i,out:f,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=.3+p*.6;return 'FB '+Math.round(30+p*60)+'%'}}}
+  {const i=g(),x=dly(i,.3,[bq('lowpass',9000),bq('highpass',70)]);E.delay={in:i,out:x.d,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=p*.7;return 'FB '+Math.round(p*70)+'%'}}}
+  {const i=g(),f=bq('lowpass',4200),h=bq('highpass',110);const x=dly(i,.6,[f,h]);E.echo={in:i,out:h,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=.3+p*.6;return 'FB '+Math.round(30+p*60)+'%'}}}
   {const i=g(),o=g(),dl=c.createDelay(8),dr=c.createDelay(8),fb=g(),pl=c.createStereoPanner(),pr=c.createStereoPanner();pl.pan.value=-1;pr.pan.value=1;fb.gain.value=.55;
    i.connect(dl);dl.connect(pl);pl.connect(o);dl.connect(dr);dr.connect(pr);pr.connect(o);dr.connect(fb);fb.connect(dl);
    E.ping={in:i,out:o,tail:1,beat:t=>{bt(dl,t);bt(dr,t)},prm:p=>{fb.gain.value=.25+p*.65;return 'FB '+Math.round(25+p*65)+'%'}}}
@@ -994,37 +997,29 @@ build(){const c=ctx,g=()=>c.createGain(),E={};this.send=g();this.send.gain.value
   {const i=g(),sat=c.createWaveShaper(),f=c.createBiquadFilter(),lfo=c.createOscillator(),lg=g();sat.curve=satCurve(1.8);f.type='lowpass';f.frequency.value=2600;lfo.frequency.value=.7;lg.gain.value=.0022;
    const d=c.createDelay(8),fb=g();fb.gain.value=.6;i.connect(d);d.connect(sat);sat.connect(f);f.connect(fb);fb.connect(d);lfo.connect(lg);lg.connect(d.delayTime);lfo.start();
    E.tape={in:i,out:f,tail:1,beat:t=>bt(d,t),prm:p=>{fb.gain.value=.3+p*.62;return 'FB '+Math.round(30+p*62)+'%'}}}
-  {const i=g(),pre=c.createDelay(.2),cv=c.createConvolver(),f=c.createBiquadFilter();pre.delayTime.value=.025;cv.buffer=impulse(c,3.6,2.4);f.type='lowpass';
-   i.connect(pre);pre.connect(cv);cv.connect(f);E.reverb={in:i,out:f,tail:1,wg:1.2,beat:t=>{pre.delayTime.setTargetAtTime(Math.min(.19,t/16),c.currentTime,.05)},prm:p=>{f.frequency.setTargetAtTime(700*Math.pow(24,p),c.currentTime,.03);return 'Tone '+Math.round(p*100)+'%'}}}
-  {const i=g(),gate=g(),og=g(),cs=c.createConstantSource();gate.gain.value=0;i.connect(gate);og.connect(gate.gain);cs.connect(gate.gain);cs.start();let osc=null,dmin=0;
+  {const i=g(),pre=c.createDelay(.2),cv=c.createConvolver(),f=c.createBiquadFilter(),h=bq('highpass',180,.5);pre.delayTime.value=.025;cv.buffer=impulse(c,3.2,2.5);f.type='lowpass';
+   i.connect(h);h.connect(pre);pre.connect(cv);cv.connect(f);E.reverb={in:i,out:f,tail:1,wg:1.2,beat:t=>{pre.delayTime.setTargetAtTime(Math.min(.19,t/16),c.currentTime,.05)},prm:p=>{f.frequency.setTargetAtTime(700*Math.pow(24,p),c.currentTime,.03);return 'Tone '+Math.round(p*100)+'%'}}}
+  {const i=g(),gate=g(),og=g(),cs=c.createConstantSource();gate.gain.value=0;i.connect(gate);const sm=bq('lowpass',180,.5);sm.connect(og);og.connect(gate.gain);cs.connect(gate.gain);cs.start();let osc=null,dmin=0;
    E.trans={in:i,out:gate,rep:1,beat:()=>{},prm:p=>{dmin=p*.6;gate.gain.value=dmin;og.gain.value=(1-dmin)/2;cs.offset.value=(1-dmin)/2;return 'Depth '+Math.round(100-p*60)+'%'},
-     restart:(per,at)=>{if(osc){try{osc.stop()}catch(e){}osc.disconnect()}osc=c.createOscillator();osc.type='square';osc.frequency.value=1/per;osc.connect(og);osc.start(at)}}}
+     restart:(per,at)=>{if(osc){try{osc.stop()}catch(e){}osc.disconnect()}osc=c.createOscillator();osc.type='square';osc.frequency.value=1/per;osc.connect(sm);osc.start(at)}}}
   {const i=g(),dl=c.createDelay(.05),fb=g(),lfo=c.createOscillator(),lg=g(),o=g();dl.delayTime.value=.0045;fb.gain.value=.6;lg.gain.value=.0038;
    i.connect(dl);dl.connect(o);dl.connect(fb);fb.connect(dl);lfo.connect(lg);lg.connect(dl.delayTime);lfo.start();
-   E.flanger={in:i,out:o,mix:.5,beat:t=>lfo.frequency.setTargetAtTime(1/t,c.currentTime,.05),prm:p=>{fb.gain.value=p*.9;return 'FB '+Math.round(p*90)+'%'}}}
+   E.flanger={in:i,out:o,mix:.5,beat:t=>lfo.frequency.setTargetAtTime(1/t,c.currentTime,.05),prm:p=>{fb.gain.value=p*.75;return 'FB '+Math.round(p*75)+'%'}}}
   {const i=g(),lfo=c.createOscillator(),lg=g(),fb=g();lg.gain.value=700;fb.gain.value=.5;let prev=i;const aps=[];
    for(let k=0;k<6;k++){const a=c.createBiquadFilter();a.type='allpass';a.frequency.value=850;a.Q.value=.5;lg.connect(a.frequency);prev.connect(a);prev=a;aps.push(a)}
    prev.connect(fb);fb.connect(aps[0]);lfo.connect(lg);lfo.start();
    E.phaser={in:i,out:prev,mix:.5,beat:t=>lfo.frequency.setTargetAtTime(1/t,c.currentTime,.05),prm:p=>{fb.gain.value=p*.85;return 'FB '+Math.round(p*85)+'%'}}}
   {const i=g(),f=c.createBiquadFilter(),lfo=c.createOscillator(),lg=g();f.type='lowpass';f.frequency.value=2600;lg.gain.value=2300;i.connect(f);lfo.connect(lg);lg.connect(f.frequency);lfo.start();
    E.filter={in:i,out:f,rep:1,beat:t=>lfo.frequency.setTargetAtTime(1/t,c.currentTime,.05),prm:p=>{f.Q.value=1+p*16;return 'Reso '+Math.round(p*100)+'%'}}}
-  const D=this.D={mode:'pitch',st:0,beatSec:.5,roll:{reset:true},cr:{x:.5,cnt:0,hL:0,hR:0}};
-  {const di=g(),dout=g(),sp=c.createScriptProcessor(512,2,2),W=16384,cbL=new Float32Array(W),cbR=new Float32Array(W);let wp=0,ph=0;
-   const rd=(b,x)=>{x=((x%W)+W)%W;const i=x|0,f=x-i;return b[i]+(b[(i+1)&(W-1)]-b[i])*f};
-   di.connect(sp);sp.connect(dout);
-   sp.onaudioprocess=e=>{const ib=e.inputBuffer,iL=ib.getChannelData(0),iR=ib.numberOfChannels>1?ib.getChannelData(1):iL,oL=e.outputBuffer.getChannelData(0),oR=e.outputBuffer.getChannelData(1),n=iL.length,sr=ib.sampleRate;
-     if(D.mode==='pitch'){const r=Math.pow(2,D.st/12),win=Math.floor(.075*sr),inc=(1-r)/win;
-       for(let k=0;k<n;k++){cbL[wp]=iL[k];cbR[wp]=iR[k];ph+=inc;ph-=Math.floor(ph);const p2=(ph+.5)%1,d1=ph*win+32,d2=p2*win+32,g1=Math.sin(Math.PI*ph),g2=Math.sin(Math.PI*p2);
-         oL[k]=rd(cbL,wp-d1)*g1+rd(cbL,wp-d2)*g2;oR[k]=rd(cbR,wp-d1)*g1+rd(cbR,wp-d2)*g2;wp=(wp+1)&(W-1)}}
-     else if(D.mode==='roll'){const R=D.roll;
-       if(R.reset){R.len=Math.min(sr*8,Math.max(64,Math.round(D.beatSec*sr)));R.bL=new Float32Array(R.len);R.bR=new Float32Array(R.len);R.i=0;R.filled=false;R.reset=false}
-       for(let k=0;k<n;k++){if(!R.filled){R.bL[R.i]=iL[k];R.bR[R.i]=iR[k];oL[k]=iL[k];oR[k]=iR[k];if(++R.i>=R.len){R.filled=true;R.i=0}}
-         else{const fd=Math.min(1,(R.i+1)/64,(R.len-R.i)/64);oL[k]=R.bL[R.i]*fd;oR[k]=R.bR[R.i]*fd;if(++R.i>=R.len)R.i=0}}}
-     else{const C=D.cr,bits=Math.round(14-C.x*12),hold=1+Math.floor(C.x*C.x*28),q=Math.pow(2,bits-1);
-       for(let k=0;k<n;k++){if(C.cnt++%hold===0){C.hL=Math.round(iL[k]*q)/q;C.hR=Math.round(iR[k]*q)/q}oL[k]=C.hL;oR[k]=C.hR}}};
-   E.pitch={in:di,out:dout,rep:1,mode:'pitch',beat:()=>{},prm:p=>{D.st=Math.round((p*2-1)*12);return (D.st>0?'+':'')+D.st+' semitone'}};
-   E.roll={in:di,out:dout,rep:1,mode:'roll',beat:t=>{if(Math.abs(D.beatSec-t)>.002){D.beatSec=t;D.roll.reset=true}},prm:()=>'Repeat'};
-   E.crush={in:di,out:dout,rep:1,mode:'crush',beat:()=>{},prm:p=>{D.cr.x=p;return Math.round(14-p*12)+'-bit'}};}
+  let fxN=null,fxQ=[];const fx=this.fx=m=>{if(fxN)fxN(m);else fxQ.push(m)};
+  {const di=g(),dout=g(),up=f=>{fxN=f;fxQ.forEach(f);fxQ=[]};
+   vwLoad().then(()=>{const nd=new AudioWorkletNode(c,'bfxp',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit'});di.connect(nd);nd.connect(dout);this.fxNode=nd;up(m=>nd.port.postMessage(m))})
+   .catch(()=>{const core=new FxCore(c.sampleRate),sp=c.createScriptProcessor(1024,2,2);
+     sp.onaudioprocess=e=>{const ib=e.inputBuffer,l=ib.getChannelData(0);core.run(l,ib.numberOfChannels>1?ib.getChannelData(1):l,e.outputBuffer.getChannelData(0),e.outputBuffer.getChannelData(1))};
+     di.connect(sp);sp.connect(dout);up(m=>core.msg(m))});
+   E.pitch={in:di,out:dout,rep:1,mode:'pitch',beat:()=>{},prm:p=>{const st=Math.round((p*2-1)*12);fx({st});return (st>0?'+':'')+st+' semitone'}};
+   E.roll={in:di,out:dout,rep:1,mode:'roll',beat:t=>fx({bs:t}),prm:()=>'Repeat'};
+   E.crush={in:di,out:dout,rep:1,mode:'crush',beat:()=>{},prm:p=>{fx({cx:p});return Math.round(14-p*12)+'-bit'}};}
   this.E=E;this.cur=null;this.route();this.select(BS.fx,true);
 },
 srcNode(){return BS.ch==='M'?M.bus:decks[BS.ch==='A'?0:1].post},
@@ -1034,11 +1029,11 @@ route(){if(!this.E)return;try{this.srcN&&this.srcN.disconnect(this.send)}catch(e
   [M.fxDry,decks[0].bDry,decks[1].bDry].forEach(n=>n&&n.gain.setTargetAtTime(1,ctx.currentTime,.01));
   this.srcN=this.srcNode();this.srcN.connect(this.send);this.wet.connect(this.dstNode());this.apply()},
 select(k,first){if(!this.E)return;const old=this.cur;if(old){try{this.send.disconnect()}catch(e){}try{old.out.disconnect(this.wet)}catch(e){}}
-  BS.fx=k;const e=this.E[k];this.cur=e;this.send.connect(e.in);e.out.connect(this.wet);if(e.mode)this.D.mode=e.mode;if(e.mode==='roll')this.D.roll.reset=true;this.apply();if(BS.on)this.kick()},
+  BS.fx=k;const e=this.E[k];this.cur=e;this.send.connect(e.in);e.out.connect(this.wet);if(e.mode)this.fx({mode:e.mode,rr:e.mode==='roll'?1:0});this.apply();if(BS.on)this.kick()},
 bpm(){if(BS.ch!=='M'){const d=decks[BS.ch==='A'?0:1];return d.bpm?d.bpmEff():120}
   let best=null,bv=-1;decks.forEach((d,i)=>{if(!d.bpm)return;const v=(d.playing?1:.01)*d.mx.fader*(i?X.gb??1:X.ga??1);if(v>bv){bv=v;best=d}});return best?best.bpmEff():120},
 beatSec(){return BEATS[BS.bi]*60/this.bpm()},
-kick(){const e=this.cur;if(!e||!ctx)return;if(e.mode==='roll')this.D.roll.reset=true;
+kick(){const e=this.cur;if(!e||!ctx)return;if(e.mode==='roll')this.fx({rr:1});
   if(e.restart){const per=this.beatSec();let at=ctx.currentTime;const d=BS.ch==='M'?null:decks[BS.ch==='A'?0:1];const src=d||decks.find(x=>x.playing&&x.bpm);
     if(src&&src.bpm&&src.playing){const bl=60/src.bpm,ph=((src.pos()-src.grid)/bl)%1;at+=((1-(ph<0?ph+1:ph))%1)*bl/src.rate()}e.restart(per,at)}},
 apply(){if(!this.E||!ctx||!this.cur)return;const e=this.cur,t=ctx.currentTime,bs=this.beatSec();this.lastBpm=this.bpm();
@@ -1157,7 +1152,7 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1;
     const tg=av>.02?1:av/.02;vg+=(tg-vg)*.02;
     o0[k]=f1*vg;o1[k]=f3*vg}
   this.p=p;this.v=v;this.f0=f0;this.f1=f1;this.f2=f2;this.f3=f3;this.vg=vg};
-VCore.prototype.wsSetup=function(){const sr=this.sr,H=2*Math.round(256*sr/48000),N=2*H;this.wH=H;this.wN=N;this.wD=H>>1;
+VCore.prototype.wsSetup=function(){const sr=this.sr,H=2*Math.round(400*sr/48000),N=2*H;this.wH=H;this.wN=N;this.wD=H>>1;
   this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
   this.ob0=new Float32Array(H);this.ob1=new Float32Array(H);this.fo0=new Float32Array(H);this.fo1=new Float32Array(H);this.fi=H;
   this.cn=new Float32Array(H);this.cc=new Float32Array(H+2*this.wD)};
@@ -1176,11 +1171,44 @@ VCore.prototype.wsFrame=function(p,f){f=f||1;const H=this.wH,N=this.wN,D=this.wD
   for(let k=0;k<N;k++){const t=s+k/sr,L=this.rd(a0,t)*w[k],R=mono?L:this.rd(a1,t)*w[k];
     if(k<H){this.fo0[k]=this.ob0[k]+L;this.fo1[k]=this.ob1[k]+R}else{this.ob0[k-H]=L;this.ob1[k-H]=R}}
   this.fi=0};
+class FxCore{constructor(sr){this.sr=sr;this.mode='pitch';this.st=0;this.bs=.5;this.rr=true;this.cx=.5;this.cnt=0;this.hL=0;this.hR=0;
+  const W=this.W=65536;this.bL=new Float32Array(W);this.bR=new Float32Array(W);this.bM=new Float32Array(W);this.T=0;
+  const N=this.N=2*Math.round(.022*sr);this.H=N>>1;this.S=Math.round(.012*sr);this.Q=4;this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
+  this.ref=new Float32Array(N);this.off=new Int32Array(N);this.g=[{on:false,rp:0,k:0},{on:false,rp:0,k:0}];this.nx=0;this.r=1}
+msg(m){if(m.mode!=null)this.mode=m.mode;if(m.st!=null)this.st=m.st;if(m.bs!=null&&Math.abs(m.bs-this.bs)>.002){this.bs=m.bs;this.rr=true}if(m.rr)this.rr=true;if(m.cx!=null)this.cx=m.cx}
+rd(b,x){const m=this.W-1,i=Math.floor(x),f=x-i,xm=b[(i-1)&m],x0=b[i&m],x1=b[(i+1)&m],x2=b[(i+2)&m];return((((.5*(x2-xm)+1.5*(x0-x1))*f+(xm-2.5*x0+2*x1-.5*x2))*f+.5*(x1-xm))*f+x0)}
+grain(r){const N=this.N,H=this.H,S=this.S,Q=this.Q,T=this.T,m=this.W-1,bM=this.bM,sMax=Math.floor(T-5-Math.max(0,N*(r-1)));
+  let prev=null;for(const g of this.g)if(g.on&&(!prev||g.k<prev.k))prev=g;
+  let best=sMax-S;
+  if(prev){const L=(H/Q)|0,ref=this.ref,off=this.off;let rp=prev.rp;
+    for(let j=0;j<L;j++){ref[j]=this.rd(bM,rp+j*Q*r);off[j]=Math.round(j*Q*r)}
+    let bc=-1e30;const sc=(s)=>{let c=0,e=1e-9;for(let j=0;j<L;j++){const v=bM[(s+off[j])&m];c+=v*ref[j];e+=v*v}return c/Math.sqrt(e)};
+    for(let s=sMax-2*S;s<=sMax;s+=3){const v=sc(s);if(v>bc){bc=v;best=s}}
+    const c0=best;for(let s=c0-2;s<=c0+2;s++){if(s>sMax||s===c0)continue;const v=sc(s);if(v>bc){bc=v;best=s}}}
+  for(const g of this.g)if(!g.on){g.on=true;g.rp=best;g.k=0;return}
+  const g=this.g[0].k>this.g[1].k?this.g[0]:this.g[1];g.on=true;g.rp=best;g.k=0}
+run(iL,iR,oL,oR){const n=oL.length;
+  if(this.mode==='pitch'){const r=Math.pow(2,this.st/12),N=this.N,H=this.H,w=this.win,m=this.W-1,bL=this.bL,bR=this.bR,bM=this.bM;
+    for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a,t=this.T&m;bL[t]=a;bR[t]=b;bM[t]=a+b;this.T++;
+      if(this.nx<=0){this.grain(r);this.nx=H}this.nx--;
+      let L=0,R=0;for(let q=0;q<2;q++){const g=this.g[q];if(!g.on)continue;const wv=w[g.k];L+=this.rd(bL,g.rp)*wv;R+=this.rd(bR,g.rp)*wv;g.rp+=r;if(++g.k>=N)g.on=false}
+      oL[k]=L;oR[k]=R}}
+  else if(this.mode==='roll'){const sr=this.sr;
+    if(this.rr){const F=this.F=Math.min(256,Math.round(.005*sr));this.len=Math.min(sr*8,Math.max(4*F,Math.round(this.bs*sr)));this.rL=new Float32Array(this.len+F);this.rR=new Float32Array(this.len+F);this.ri=0;this.filled=false;this.rr=false}
+    const len=this.len,F=this.F,E=len+F,rL=this.rL,rR=this.rR;
+    for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a;
+      if(!this.filled){rL[this.ri]=a;rR[this.ri]=b;oL[k]=a;oR[k]=b;if(++this.ri>=E){this.filled=true;this.ri=F}}
+      else{const i=this.ri;let l=rL[i],q=rR[i];if(i>=len){const x=(i-len)/F;l=l*(1-x)+rL[i-len]*x;q=q*(1-x)+rR[i-len]*x}
+        oL[k]=l;oR[k]=q;if(++this.ri>=E)this.ri=F}}}
+  else{const x=this.cx,bits=Math.round(14-x*12),hold=1+Math.floor(x*x*28),q=Math.pow(2,bits-1);
+    for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a;if(this.cnt++%hold===0){this.hL=Math.round(a*q)/q;this.hR=Math.round(b*q)/q}oL[k]=this.hL;oR[k]=this.hR}}}}
 let VW=null;
 function vwLoad(){if(VW)return VW;
   const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
-  'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=3){this.n=0;this.port.postMessage([this.c.p,this.c.v,this.c.on?1:0])}return true}}registerProcessor("veng",P);';
+  'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=3){this.n=0;this.port.postMessage([this.c.p,this.c.v,this.c.on?1:0])}return true}}registerProcessor("veng",P);'+
+  '\n'+FxCore.toString()+'\nclass FP extends AudioWorkletProcessor{constructor(){super();this.c=new FxCore(sampleRate);this.port.onmessage=e=>this.c.msg(e.data)}'+
+  'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);return true}}registerProcessor("bfxp",FP);';
   VW=new Promise((res,rej)=>{try{if(!ctx.audioWorklet)return rej();const u=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));ctx.audioWorklet.addModule(u).then(res,rej)}catch(e){rej(e)}});
   return VW}
 const RELT={fast:.03,normal:.09,slow:.35};
@@ -1208,7 +1236,7 @@ build(){
   this.cDry=g();this.cWet=g();this.cWet.gain.value=0;this.ws=c.createWaveShaper();this.cMix=g();this.post=g();
   this.hp.connect(this.cDry);this.cDry.connect(this.cMix);this.hp.connect(this.ws);this.ws.connect(this.cWet);this.cWet.connect(this.cMix);this.cMix.connect(this.post);
   this.spS=g();this.spS.gain.value=0;this.spC=c.createConvolver();this.spC.buffer=impulse(c,2.6,2.2,.01);this.spF=bq('lowpass',20000);
-  this.cMix.connect(this.spS);this.spS.connect(this.spC);this.spC.connect(this.spF);this.spF.connect(this.post);
+  this.spH=bq('highpass',160,.5);this.cMix.connect(this.spS);this.spS.connect(this.spH);this.spH.connect(this.spC);this.spC.connect(this.spF);this.spF.connect(this.post);
   this.dbS=g();this.dbS.gain.value=0;this.dbD=c.createDelay(2);this.dbD.delayTime.value=.36;this.dbFb=g();this.dbFb.gain.value=.6;this.dbF=bq('lowpass',20000);
   this.cMix.connect(this.dbS);this.dbS.connect(this.dbD);this.dbD.connect(this.dbF);this.dbF.connect(this.dbFb);this.dbFb.connect(this.dbD);this.dbF.connect(this.post);
   this.nz=c.createBufferSource();this.nz.buffer=noiseBuf(c,2);this.nz.loop=true;this.nF=bq('highpass',200,.9);this.nG=g();this.nG.gain.value=0;this.nz.connect(this.nF);this.nF.connect(this.nG);this.nG.connect(this.post);this.nz.start();
