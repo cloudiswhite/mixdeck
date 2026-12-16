@@ -608,6 +608,7 @@ body.learning [data-mid]{outline:1px dashed #ffd23f88;outline-offset:2px}
 .row b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row span{font-size:13px;color:var(--dim)}
 .ld{width:46px;min-height:40px;border-radius:8px;border:0;font:700 17px 'Barlow Condensed';color:#111}
+.ld.wait{opacity:.3;filter:grayscale(1)}
 .ld[data-d="0"]{background:var(--A)}.ld[data-d="1"]{background:var(--B)}
 [hidden]{display:none!important}
 .ld.sadd{background:#c9ccd3}
@@ -713,6 +714,8 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <label>Level MIC<input type="range" id="cMic" min="0" max="1" step="0.01"></label>
   <label>Booth out (output kedua)<select id="cBooth"><option value="">Mati</option></select></label>
   <label>Level booth<input type="range" id="cBoothL" min="0" max="1" step="0.01"></label>
+  <h3>Analisis</h3>
+  <label>Rentang BPM<select id="cBpr"><option value="auto">Otomatis</option><option value="58-115">58-115 (hip-hop, R&amp;B, slow)</option><option value="78-155">78-155 (umum)</option><option value="88-175">88-175 (house, techno, DnB)</option><option value="98-195">98-195 (DnB, funkot, hardcore)</option></select></label>
   <h3>Jog / vinyl</h3>
   <label>Berat jog (audio per putaran)<select id="cSpr"><option value="1.2">Ringan: 1,2 detik</option><option value="1.8">Normal: 1,8 detik (vinyl 33)</option><option value="2.6">Berat: 2,6 detik</option></select></label>
   <label>Start platter saat jog dilepas<select id="cRel"><option value="fast">Cepat (CDJ)</option><option value="normal">Normal</option><option value="slow">Lambat (seperti turntable)</option></select></label>
@@ -789,7 +792,9 @@ const fmt=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+
 const fmt2=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=Math.floor(s-m*60);return m+':'+(r<10?'0':'')+r};
 const db=x=>Math.pow(10,x/20);
 let tT;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2600)};
-const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,micLvl:.7},LS.get('cfg',{}));
+const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,micLvl:.7,bpr:'auto'},LS.get('cfg',{}));
+/* BPM range (like rekordbox/Serato): fold the detected tempo by x2 / x1/2 into the chosen range; the grid stays valid */
+function bpmR(b){if(!b||!cfg.bpr||cfg.bpr==='auto')return b;const [lo,hi]=cfg.bpr.split('-').map(Number);let k=0;while(b<lo&&k++<4)b*=2;while(b>hi&&k++<8)b/=2;return Math.round(b*100)/100}
 
 /* ---------- control registry + MIDI learn ---------- */
 const MID={};let learn=false,pending=null;const midiMap=LS.get('midi',{});
@@ -953,7 +958,7 @@ function beatTrack(low,mid,high,SR){
   for(let l=1;l<=maxLag;l++){let s=0;for(let i=0;i+l<n2;i++)s+=o2[i]*o2[i+l];ac[l]=s/(n2-l)}
   const acAt=x=>{const i=Math.floor(x),f=x-i;return i+1<=maxLag?ac[i]*(1-f)+ac[i+1]*f:0};
   let best=0,bs=-1;
-  for(let b=70;b<=190;b+=.1){const P=F2*60/b;const s=(acAt(P)+.5*acAt(2*P)+.5*acAt(4*P)+.25*acAt(3*P))*Math.exp(-.5*Math.pow(Math.log2(b/125)/.8,2));if(s>bs){bs=s;best=b}}
+  for(let b=70;b<=210;b+=.1){const P=F2*60/b;const s=(acAt(P)+.5*acAt(2*P)+.5*acAt(4*P)+.25*acAt(3*P))*Math.exp(-.5*Math.pow(Math.log2(b/125)/.8,2));if(s>bs){bs=s;best=b}}
   if(!(bs>0))return{bpm:0,grid:0};
   {const sc=b=>{const P=F2*60/b;return acAt(P)+.5*acAt(2*P)+.5*acAt(4*P)+.25*acAt(3*P)};if(best<90&&sc(best*2)>=.5*sc(best))best*=2}
   // fine tempo + phase: fold the full-resolution onset curve by the beat period; the sharpest fold wins
@@ -962,6 +967,29 @@ function beatTrack(low,mid,high,SR){
     let m=0,mi=0,tot=0;for(let k=0;k<NB;k++){const v=h[(k+NB-1)%NB]*.5+h[k]+h[(k+1)%NB]*.5;tot+=h[k];if(v>m){m=v;mi=k}}return{s:m/(tot||1),mi,P}};
   let fb=best,fs=-1;for(let b=best*.985;b<=best*1.015;b+=.01){const r=fold(b);if(r.s>fs){fs=r.s;fb=b}}
   for(let b=fb-.012;b<=fb+.012;b+=.002){const r=fold(b);if(r.s>fs){fs=r.s;fb=b}}
+  /* fast four-on-the-floor (funkot, hardcore: 170-210 BPM) is found at half speed by the comb above; lift it when the low band
+     has a kick of about the same strength on every half-beat too. Fold clear kick onsets over 12 beats and compare the
+     in-between positions with the beat positions. */
+  if(fb>=85&&fb<=140){const PB=6,NP=PB*24,W=Math.round(FR*.1),r=Math.round(FR*.01),P6=FR*60/fb*PB;
+   /* profile of clear onset peaks (local max within 10 ms, well above the 200 ms average) folded over 6 beats, floor removed */
+   const prof=x=>{const pl=new Float64Array(NP),c=new Float32Array(ne);let s=0;for(let i=0;i<ne;i++){s+=x[i];if(i>=2*W)s-=x[i-2*W];c[i]=s/Math.min(i+1,2*W)}
+     for(let i=0;i<ne;i++){const v=x[i],m=c[Math.min(ne-1,i+W)];if(v<=1.5*m||v<.5)continue;let ok=true;for(let j=Math.max(0,i-r);j<=Math.min(ne-1,i+r);j++)if(x[j]>v||x[j]===v&&j<i){ok=false;break}
+       if(ok)pl[Math.floor(((i/P6)%1)*NP)]+=v-m}
+     const L=new Float64Array(NP);for(let k=0;k<NP;k++)L[k]=pl[(k+NP-1)%NP]*.5+pl[k]+pl[(k+1)%NP]*.5;
+     const md=Array.from(L).sort((x,y)=>x-y)[NP>>1];for(let k=0;k<NP;k++)L[k]=Math.max(0,L[k]-md);return L};
+   const PL=prof(fl),PM=prof(fm);
+   const at=(L,x)=>{let m=0;for(let d=-1;d<=1;d++){const v=L[((Math.round(x)+d)%NP+NP)%NP];if(v>m)m=v}return m};
+   /* mean strength at the n positions of a level (best phase; phase taken from the low band) */
+   const S=(L,n,ref)=>{const st=NP/n;let bo=0,bv=-1;for(let o=0;o<st;o++){let v=0;for(let j=0;j<n;j++)v+=at(ref||L,o+j*st);if(v>bv){bv=v;bo=o}}let v=0;for(let j=0;j<n;j++)v+=at(L,bo+j*st);return v/n};
+   /* E: strength of the extra positions of a faster level relative to the positions it shares with the slower one */
+   const E=(L,n0,k)=>{const a=S(L,n0,PL),b=S(L,n0*k,PL);return a>0?(k*b-a)/((k-1)*a):0};
+   const e2=E(PL,PB,2),m2=E(PM,PB,2),e2h=E(PL,PB/2,2),e3=E(PL,PB/2,3);
+   if(self.DBG)console.log('fb',fb.toFixed(2),'x2',e2.toFixed(2),'mid',m2.toFixed(2),'own',e2h.toFixed(2),'x1.5',e3.toFixed(2));
+   /* 92.5 -> 185: kicks on the in-between positions too, and the snare sits there (on 2 and 4 of the fast beat) */
+   if(fb<=105&&e2>=.3&&m2>=.6)fb*=2;
+   /* 130.67 -> 196: the comb landed on 2/3 of a fast four-on-the-floor beat */
+   else if(fb>=118&&e3>=.6&&e3>e2h+.3)fb*=1.5}
+    // 130.67 -> 196 (comb landed on 2/3 of the beat)
   // produced music is almost always on a whole (or half) BPM: snap when the estimate is that close
   const R=Math.round(fb),R2=Math.round(fb*2)/2;const bpm=Math.abs(fb-R)<.03?R:Math.abs(fb-R2)<.015?R2:Math.round(fb*100)/100;
   // precise phase: weighted circular mean of onsets near the fold peak
@@ -1029,7 +1057,7 @@ function anaCore(low,mid,high,mono,SR){
         for(let k=0;k<12;k++){const a=chroma[(k+t)%12]-ma,b=prof[k]-mb;n+=a*b;da+=a*a;dbb+=b*b}return n/Math.sqrt(da*dbb+1e-12)};
       let bv=-2;for(let t=0;t<12;t++){const a=corr(PMAJ,t),b=corr(PMIN,t);if(a>bv){bv=a;key={name:NOTE[t],cam:CAM_MAJ[t]+'B'}}if(b>bv){bv=b;key={name:NOTE[t]+'m',cam:CAM_MIN[t]+'A'}}}}
   }catch(e){}
-  return{v:5,bands,PR,bpm,grid,key};
+  return{v:6,bands,PR,bpm,grid,key};
 }
 let AW=null;const awJobs=new Map();let awId=0;
 /* ---------- STEM separation (DSP): HPSS (17-frame / 17-bin medians) + mid/side centre, sharpened masks in 128 bands ---------- */
@@ -1587,12 +1615,16 @@ cueDown(){if(!this.ld)return;ensure();const t=this.pos();
   else{this.cue=this.quant?this.snap(t):t;if(this.cue<0)this.cue+=60/(this.bpm||120);this.seek(this.cue);this.drawMarks();this.saveMeta();this.uiPlay()}}
 cueUp(){if(this.cueMode==='prev'){if(!this.playing){this.el.pause();this.seek(this.cue)}this.cueMode=null;this.uiPlay()}}
 toggleSync(){this.sync=!this.sync;if(this.sync)this.syncTo();this.uiSync()}
+/* half / double time sync (like CDJ): 87 BPM follows 174 at 87, 64 follows 128 at 64 */
+syncMul(){const o=decks[1-this.i];if(!this.bpm||!o.bpm)return 1;let m=1,bd=9;for(const k of [1,2,.5]){const d=Math.abs(Math.log(o.bpm*k/this.bpm));if(d<bd-1e-3){bd=d;m=k}}return m}
+/* follower range: widen the tempo range (±8 -> ±16 -> ±50%) when the master goes beyond it, instead of silently stopping */
+syncRange(p){if(Math.abs(p)>this.range){const r=Math.abs(p)<=.16?.16:.5;if(r>this.range){this.range=r;this.pf.set(this.pitch,true);this.uiPitch()}}return Math.abs(p)<=this.range}
 syncTo(){const o=decks[1-this.i];if(!this.bpm||!o.bpm){toast('BPM kedua deck harus terdeteksi dulu');this.sync=false;this.uiSync();return}
-  let p=o.bpmEff()/this.bpm-1;if(Math.abs(p)>this.range)this.range=Math.abs(p)<=.16?.16:.5;
-  if(Math.abs(p)>this.range){toast('Selisih tempo terlalu jauh untuk sync');return}
+  let p=o.bpmEff()*this.syncMul()/this.bpm-1;
+  if(!this.syncRange(p)){toast('Selisih tempo terlalu jauh untuk sync');return}
   this.setPitch(p/this.range);
   if(o.playing&&this.playing){const d=this.phaseOff();if(d!=null&&Math.abs(d)>.01)this.seek(this.epos()+d*60/this.bpm,true)}}
-phaseOff(){const o=decks[1-this.i];if(!this.bpm||!o.bpm||!o.ld)return null;const ob=60/o.bpm,tb=60/this.bpm;let a=((o.pos()-o.grid)/ob)%1,b=((this.pos()-this.grid)/tb)%1;
+phaseOff(){const o=decks[1-this.i];if(!this.bpm||!o.bpm||!o.ld)return null;const ob=60/(o.bpm*this.syncMul()),tb=60/this.bpm;let a=((o.pos()-o.grid)/ob)%1,b=((this.pos()-this.grid)/tb)%1;
   if(a<0)a+=1;if(b<0)b+=1;let d=a-b;if(d>.5)d-=1;if(d<-.5)d+=1;return d}
 trackKey(){return this.track?tkey(this.track):''}
 /* PHRASE: 8-bar blocks on the beat grid, labelled by low/mid energy like rekordbox phrase analysis */
@@ -1640,7 +1672,7 @@ normG(g){if(!this.bpm)return g;const B=240/this.bpm;return((g%B)+B)%B}
 setBpmAnch(nb){if(!(nb>=30&&nb<=400))return;if(!this.bpm){this.bpm=nb;this.grid=this.normG(this.pos());return}
   const ob=60/this.bpm,n=Math.round((this.pos()-this.grid)/ob),a=this.grid+n*ob;this.bpm=nb;this.grid=this.normG(a-n*60/nb)}
 gridCmd(c){if(!this.ld)return;const t=this.pos();
-  if(c==='auto'){const a=this.track&&this.track.ana;if(!a)return toast('Analisis belum selesai');this.bpm=a.bpm;this.grid=a.grid;this.gm=false}
+  if(c==='auto'){const a=this.track&&this.track.ana;if(!a)return toast('Analisis belum selesai');this.bpm=bpmR(a.bpm);this.grid=a.grid;this.gm=false}
   else if(c==='tap'){const m=MID['tap'+this.L];m&&m.press();return}
   else{if(!this.bpm)return toast('Atur BPM dulu dengan TAP');
     if(c[0]==='b')this.setBpmAnch(Math.round((this.bpm+parseFloat(c.slice(1)))*1000)/1000);
@@ -1650,9 +1682,12 @@ gridCmd(c){if(!this.ld)return;const t=this.pos();
     else if(c==='here')this.grid=this.normG(t);
     this.gm=true}
   this.uiPitch();this.uiGrid();this.drawMarks();this.drawOverview();this.saveMeta()}
+/* a newer analysis of the loaded track arrived (background re-analysis after an update) */
+anaIn(t){const a=t.ana;this.peaks=a;this.key=a.key;if(!this.gm&&!this.playing){this.bpm=bpmR(a.bpm);this.grid=a.grid}this.uiKey();this.uiPitch();this.uiGrid();this.drawOverview();this.drawMarks()}
 uiGrid(){const e=this.root.querySelector('.ge-bpm');if(e)e.textContent=this.bpm?(Math.round(this.bpm*100)/100).toFixed(2)+' BPM':'— BPM';
   const m=this.root.querySelector('.ge-mode');if(m){m.textContent=this.gm?'MANUAL':'AUTO';m.classList.toggle('on',this.gm)}}
 async load(tr){
+  if(!anaReady(tr))return wantLoad(tr,decks.indexOf(this));
   if(this.playing)return toast('Deck '+this.N+' sedang diputar. Pause dulu sebelum memuat lagu baru.');
   ensure();const tok=++this.tok;closeLayers();this.engStop(false);this.stopBL(true);
   this.stem=[1,1,1,1];this.stemSt=null;this.ep({t:'stl',lv:this.stem});this.stemUI();
@@ -1663,7 +1698,7 @@ async load(tr){
     if(!tr.url)throw new Error('no audio');
     if(tok!==this.tok)return;
     Object.assign(this,{buf:null,peaks:null,engHas:false,engWant:false,_cp:null,track:tr,ld:true,key:null,bpm:0,grid:0,cue:0,hot:Array(8).fill(null),mem:[]});this.setKs(0,true);
-    const ana=tr.ana;if(ana){this.peaks=ana;this.bpm=ana.bpm;this.grid=ana.grid;this.key=ana.key;this.cue=this.autoCueT(ana)}
+    const ana=tr.ana;if(ana){this.peaks=ana;this.bpm=bpmR(ana.bpm);this.grid=ana.grid;this.key=ana.key;this.cue=this.autoCueT(ana)}
     const sv=LS.get('cue_'+this.trackKey(),null);this._sv=sv;
     this.gm=false;if(sv){if(sv.gm&&sv.bpm){this.bpm=sv.bpm;this.grid=sv.grid||0;this.gm=true}if(Array.isArray(sv.hot))this.hot=sv.hot.slice(0,8);if(Array.isArray(sv.mem))this.mem=sv.mem.filter(m=>m&&isFinite(m.t));if(sv.cue!=null)this.cue=sv.cue}
     this.el.src=tr.url;this.el.load();this.loop={on:false,s:0,e:0,auto:null,inSet:false};this.slipA=null;this.seekEl(this.cue);
@@ -1675,17 +1710,17 @@ async load(tr){
 }
 async loadBg(tr,tok){
   try{
-    const buf=tr.buf||(bufHold.t===tr?bufHold.b:null)||await ctx.decodeAudioData(await tr.file.arrayBuffer());
+    let buf;this.bgBusy=true;try{buf=tr.buf||(bufHold.t===tr?bufHold.b:null)||await ctx.decodeAudioData(await tr.file.arrayBuffer())}finally{this.bgBusy=false}
     if(tok!==this.tok)return;
     if(bufHold.t===tr)bufHold={t:null,b:null};
     this.buf=buf;tr.dur=buf.duration;tr.sr=buf.sampleRate;
     if(this.playing&&!this.S.on&&this.engG){this.engStart('play',this.curRate(),this.curRate(),.002)}else setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
     const info=()=>[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
-    if(tr.ana&&(tr.ana.v||1)<5)tr.ana=null; // old beat detector or low-resolution waveform: redo it now that the audio is decoded
-    if(!tr.ana){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
+    /* analysis normally happened when the track was added to the library; only demo tracks (and safe mode) analyse here */
+    if(!tr.ana&&(tr.demo||SAFE&&!anaSkip.has(tkey(tr)))){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
       const ana=await ensureAna(tr,buf);if(tok!==this.tok)return;
       if(ana){const sv=this._sv;this.peaks=ana;this.key=ana.key;
-        if(!this.gm){this.bpm=ana.bpm;this.grid=ana.grid}
+        if(!this.gm){this.bpm=bpmR(ana.bpm);this.grid=ana.grid}
         if(!(sv&&sv.cue!=null)&&!this.playing&&this.pos()<.05){this.cue=this.autoCueT(ana);this.seek(this.cue)}}}
     this.$.ta.textContent=info();this.uiKey();
     this.uiPitch();this.drawOverview();this.drawMarks();renderLib();
@@ -1827,7 +1862,9 @@ tick(now,fno){
        if(Math.abs(e)>.06){if(now-(this._pj||0)>1500){this._pj=now;this.seek(this.epos()+d*60/this.bpm,true)}}
        else if(Math.abs(e)>.002)pl=1+clamp(e*1.5,-.025,.025)}}
    if(Math.abs(pl-(this.pll||1))>.0004||(pl===1&&this.pll!==1&&this.pll!=null)){this.pll=pl;this.applyRate()}}
-  if(this.sync&&this.bpm){const o=decks[1-this.i];if(o.bpm&&o.playing&&!(this.playing&&(this.pst||0)<(o.pst||0))){const tp=(o.bpmEff()/this.bpm-1)/this.range;if(Math.abs(tp)<=1&&Math.abs(tp-this.pitch)>1e-4)this.setPitch(tp)}}
+  /* show who leads: a synced deck that is playing and started first is the tempo MASTER (like CDJ), the other deck follows it */
+  {const o=decks[1-this.i],f=this.$.fsy||(this.$.fsy=this.root.querySelector('.fsy'));if(f)TX(f,this.sync&&this.playing&&o.playing&&(this.pst||0)<(o.pst||0)?'MASTER':'SYNC')}
+  if(this.sync&&this.bpm){const o=decks[1-this.i];if(o.bpm&&o.playing&&!(this.playing&&(this.pst||0)<(o.pst||0))){const pp=o.bpmEff()*this.syncMul()/this.bpm-1;this.syncRange(pp);const tp=pp/this.range;if(Math.abs(tp)<=1&&Math.abs(tp-this.pitch)>1e-4)this.setPitch(tp)}}
   if(fno%15===0&&ctx&&X.color==='dub'&&Math.abs(this.mx.color)>.02)this.applyColor();
   const d=this.dur(),f=t/d;
   /* DOM writes only when the value really changes: every write costs a style/layout pass, which makes Safari drop frames */
@@ -1956,7 +1993,7 @@ let loadTarget=0,tid=0;
 function addFiles(files){const added=[];for(const f of files){if(!/^audio\//.test(f.type)&&!/\.(mp3|wav|aiff?|m4a|aac|ogg|oga|flac|opus|webm)$/i.test(f.name))continue;
   const t={id:'f'+(++tid),name:f.name.replace(/\.[^.]+$/,''),artist:'',file:f,size:f.size,added:Date.now()};const ex=tracks.find(x=>tkey(x)===tkey(t));if(ex){added.push(ex);continue}
   t.url=URL.createObjectURL(f);tracks.push(t);added.push(t);saveTrackFile(t);const pl=PL.get(PL.cur);if(pl&&!pl.keys.includes(tkey(t))){pl.keys.push(tkey(t));PL.save()}}
-  renderLib();added.forEach(queueAna);if(!added.length)toast('Tidak ada file audio yang dikenali');return added}
+  renderLib();added.forEach(t=>queueAna(t));if(!added.length)toast('Tidak ada file audio yang dikenali');return added}
 let _rl=0;function renderLibSoon(){const n=performance.now();if(n-_rl>250){_rl=n;renderLib()}else{clearTimeout(renderLibSoon.t);renderLibSoon.t=setTimeout(renderLib,260)}}
 /* history of played tracks (CDJ/rekordbox HISTORY) */
 const HIST={list:LS.get('hist',[]),add(t){if(!t||t.demo&&false)return;const k=tkey(t),L=this.list;if(L.length&&L[L.length-1].k===k)return;
@@ -1979,12 +2016,12 @@ function renderLib(){const q=($('#q').value||'').toLowerCase(),hist=PL.cur==='hi
   $('#fRef').textContent=fm?(ref?'Acuan: deck '+ref.d.N+' · '+ref.bpm.toFixed(1)+' BPM'+(ref.cam?' · '+ref.cam:''):'Load lagu ke deck dulu sebagai acuan'):'';
   const bpmOk=t=>{const b=t.ana&&t.ana.bpm;if(!b||!ref)return false;return [b,b*2,b/2].some(x=>Math.abs(x/ref.bpm-1)<=.06)},keyOk=t=>!!(ref&&t.ana&&t.ana.key&&CAMOK(t.ana.key.cam,ref.cam));
   if(fm&&ref)list=list.filter(t=>(fm!=='bpm'&&fm!=='both'||bpmOk(t))&&(fm!=='key'&&fm!=='both'||keyOk(t)));
-  if(so){const kv=t=>{const a=t.ana;if(so==='bpm')return a&&a.bpm||999;if(so==='key'){const c=a&&a.key&&a.key.cam;return c?parseInt(c)*2+(c.slice(-1)==='B'?1:0):99}return t.name.toLowerCase()};list=list.slice().sort((x,y)=>{const a=kv(x),b=kv(y);return a<b?-1:a>b?1:0})}
+  if(so){const kv=t=>{const a=t.ana;if(so==='bpm')return a&&bpmR(a.bpm)||999;if(so==='key'){const c=a&&a.key&&a.key.cam;return c?parseInt(c)*2+(c.slice(-1)==='B'?1:0):99}return t.name.toLowerCase()};list=list.slice().sort((x,y)=>{const a=kv(x),b=kv(y);return a<b?-1:a>b?1:0})}
   $('#list').innerHTML=list.filter(t=>!q||t.name.toLowerCase().includes(q)).map((t,i)=>{
-    const a=t.ana,st=t.dl?'Mengunduh '+t.dl:t.anaSt||'',meta=[t.artist,t.dur?fmt2(t.dur):'',a&&a.bpm?a.bpm+' BPM':'',a&&a.key?a.key.cam+' '+a.key.name:'',t.sr?(t.sr/1000).toFixed(1)+' kHz':'',st].filter(Boolean).join(' · ')||(t.demo?'Demo · dianalisis saat dimuat':'Belum dianalisis');
+    const a=t.ana,st=t.dl?'Mengunduh '+t.dl:t.anaSt||'',meta=[t.artist,t.dur?fmt2(t.dur):'',a&&a.bpm?bpmR(a.bpm)+' BPM':'',a&&a.key?a.key.cam+' '+a.key.name:'',t.sr?(t.sr/1000).toFixed(1)+' kHz':'',st].filter(Boolean).join(' · ')||(t.demo?'Demo · dianalisis saat dimuat':'Belum dianalisis');
     const id=esc(t.id),tools=pl?'<button class="ld ic" data-a="up" data-id="'+id+'" aria-label="Naik">↑</button><button class="ld ic" data-a="dn" data-id="'+id+'" aria-label="Turun">↓</button><button class="ld ic" data-a="out" data-id="'+id+'" aria-label="Keluarkan dari playlist">−</button>'
       :'<button class="ld ic" data-a="pl" data-id="'+id+'" aria-label="Tambah ke playlist">+</button>'+(t.demo?'':'<button class="ld ic" data-a="rm" data-id="'+id+'" aria-label="Hapus dari Pustaka">×</button>');
-    return '<div class="row"><div class="ri"><b>'+(pl?(i+1)+'. ':'')+esc(t.name)+'</b><span>'+esc(meta)+'</span></div>'+tools+'<button class="ld" data-id="'+id+'" data-d="0">1</button><button class="ld" data-id="'+id+'" data-d="1">2</button></div>'}).join('')
+    return '<div class="row"><div class="ri"><b>'+(pl?(i+1)+'. ':'')+esc(t.name)+'</b><span>'+esc(meta)+'</span></div>'+tools+(()=>{const w=anaReady(t)?'':' wait" title="Belum selesai dianalisis';return '<button class="ld'+w+'" data-id="'+id+'" data-d="0">1</button><button class="ld'+w+'" data-id="'+id+'" data-d="1">2</button></div>'})()}).join('')
     ||'<p class="note">'+(pl?'Playlist ini masih kosong. Buka “Semua lagu” lalu tekan + di lagu untuk menambahkannya.':'Tidak ada lagu yang cocok.')+'</p>'}
 function closePop(){const p=$('.pop');if(p)p.remove()}
 function plPop(btnEl,t){closePop();const k=tkey(t),p=document.createElement('div');p.className='pop';
@@ -2012,7 +2049,7 @@ $('#hClr').addEventListener('click',()=>{HIST.list=[];LS.set('hist',[]);renderLi
 let rmArm={id:null,t:0};
 $('#list').addEventListener('click',e=>{const b=e.target.closest('.ld');if(!b)return;const t=tracks.find(x=>x.id===b.dataset.id);if(!t)return;
   const a=b.dataset.a,pl=PL.get(PL.cur),k=tkey(t);
-  if(!a){decks[+b.dataset.d].load(t);return}
+  if(!a){wantLoad(t,+b.dataset.d);return}
   if(a==='pl')return plPop(b,t);
   if(a==='rm'){const n=performance.now();if(rmArm.id!==t.id||n-rmArm.t>2500){rmArm={id:t.id,t:n};toast('Tekan × sekali lagi untuk menghapus “'+t.name+'” dari Pustaka');return}removeTrack(t);return}
   if(!pl)return;const i=pl.keys.indexOf(k);if(i<0)return;
@@ -2020,9 +2057,9 @@ $('#list').addEventListener('click',e=>{const b=e.target.closest('.ld');if(!b)re
   PL.save();renderLib()});
 $('#q').addEventListener('input',renderLib);
 $('#fi').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
-$('#fload').addEventListener('change',e=>{const a=addFiles(e.target.files);e.target.value='';if(a[0])decks[loadTarget].load(a[0])});
+$('#fload').addEventListener('change',e=>{const a=addFiles(e.target.files);e.target.value='';if(a[0])wantLoad(a[0],loadTarget,true)});
 document.addEventListener('dragover',e=>e.preventDefault());
-document.addEventListener('drop',e=>{e.preventDefault();const a=addFiles(e.dataTransfer.files);if(a.length){openLayer('lib');toast(a.length+' lagu ditambahkan')}});
+document.addEventListener('drop',e=>{e.preventDefault();const a=addFiles(e.dataTransfer.files);if(a.length){openLayer('lib');toast(a.length+' lagu ditambahkan · dianalisis di latar, bisa di-load setelah selesai')}});
 $$('.tabs button').forEach(b=>b.addEventListener('click',()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('#tMine').hidden=b.dataset.t!=='mine';$('#tFree').hidden=b.dataset.t!=='free';$('#tStream').hidden=b.dataset.t!=='stream'}));
 function openLayer(id){closeLayers();$('#'+id).classList.add('on')}
 function closeLayers(){$$('.layer').forEach(l=>l.classList.remove('on'))}
@@ -2030,7 +2067,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16o';const ERRLOG=[];
+const APPV='2026-12-16p';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
@@ -2093,28 +2130,53 @@ const PL={lists:LS.get('playlists',[]),cur:LS.get('plCur','all'),
 function packAna(a,t){return{v:a.v||1,PR:a.PR,bpm:a.bpm,grid:a.grid,key:a.key,dur:t.dur,sr:t.sr,b:a.bands.map(x=>{const u=new Uint8Array(x.length);for(let i=0;i<x.length;i++)u[i]=Math.round(Math.min(1,x[i])*255);return u})}}
 function unpackAna(c){return{v:c.v||1,PR:c.PR,bpm:c.bpm,grid:c.grid,key:c.key,bands:c.b.map(u=>{const f=new Float32Array(u.length);for(let i=0;i<u.length;i++)f[i]=u[i]/255;return f})}}
 let bufHold={t:null,b:null};
-async function anaBuf(t,buf){const a=await analyze(buf);if(a){t.ana=a;IDB.set('ana_'+tkey(t),packAna(a,t))}return a}
-function ensureAna(t,buf){if(t.ana)return Promise.resolve(t.ana);if(!t.anaP)t.anaP=anaBuf(t,buf).finally(()=>{t.anaP=null;t.anaSt=t.ana?'':'Analisis gagal';renderLibSoon()});return t.anaP}
-const AQ=[];let aqBusy=false;
+async function anaBuf(t,buf){const a=await analyze(buf);if(a){t.ana=a;t.stale=false;IDB.set('ana_'+tkey(t),packAna(a,t))}return a}
+function ensureAna(t,buf){if(t.ana&&!t.stale)return Promise.resolve(t.ana);if(!t.anaP)t.anaP=anaBuf(t,buf).finally(()=>{t.anaP=null;t.anaSt=t.ana?'':'Analisis gagal';renderLibSoon()});return t.anaP}
+const ANAV=6,AQ=[],AQ2=[];/* AQ2: tracks whose cached analysis is from an older version; redone after all new tracks */let aqBusy=false,aqN=0,aqDone=0;
 /* crash guard: a track whose analysis killed the page (out of memory on phones) is remembered and not analysed automatically again */
 const MOBILE=matchMedia('(pointer:coarse)').matches,anaSkip=new Set(LS.get('anaSkip',[]));
-{const k=LS.get('anaTry',null);if(k){anaSkip.add(k);LS.set('anaSkip',[...anaSkip]);LS.set('anaTry',null);setTimeout(()=>toast('Halaman sempat tertutup saat menganalisis lagu. Lagu itu tidak dianalisis otomatis lagi.'),1500)}}
+{const k=LS.get('anaTry',null);if(k){anaSkip.add(k);LS.set('anaSkip',[...anaSkip]);LS.set('anaTry',null);setTimeout(()=>toast('Halaman sempat tertutup saat menganalisis lagu. Lagu itu dilewati (bisa tetap di-load, tanpa grid otomatis).'),1500)}}
 const SAFE=/[#&]safe\b/.test(location.hash)||LS.get('bootFail',0)>=2;LS.set('bootFail',LS.get('bootFail',0)+1);setTimeout(()=>LS.set('bootFail',0),25000);
-function queueAna(t){if(t.ana||t.anaP||t.demo||AQ.includes(t))return;t.anaSt='Antre analisis';AQ.push(t);aqRun()}
+/* a track may go to a deck only once its analysis (waveform, BPM, grid, key) is finished, or it was given up on (skipped/failed) */
+function anaReady(t){return !!(t.demo||t.ana||t.anaFin)}
+function anaWhy(t){if(t.dl)return 'masih diunduh ('+t.dl+')';const i=AQ.indexOf(t);return i>=0?'menunggu analisis (antrean ke-'+(i+1)+')':'sedang dianalisis'}
+/* ask for a track on a deck: loads now if ready, otherwise moves it to the front of the queue (and, from the LOAD file picker, loads it when done) */
+function wantLoad(t,d,auto){if(anaReady(t))return decks[d].load(t);
+  const i=AQ.indexOf(t);if(i>0){AQ.splice(i,1);AQ.unshift(t)}else if(i<0&&!t.anaP)queueAna(t,true);
+  if(auto){t.want=d;toast('“'+t.name+'” dianalisis dulu, otomatis masuk deck '+(d+1)+' setelah selesai')}
+  else toast('“'+t.name+'” belum bisa di-load: '+anaWhy(t)+'. Didahulukan.');renderLibSoon()}
+function queueAna(t,front){if(t.demo||t.anaP||AQ.includes(t)||AQ2.includes(t)||t.ana&&!t.stale)return;t.anaFin=false;t.anaSt='Antre analisis';front?AQ.unshift(t):AQ.push(t);aqN++;aqRun()}
+const nap=ms=>new Promise(r=>setTimeout(r,ms));
+/* decode straight to 11 kHz (all analysis runs at 11025 Hz): about 1/4 of the memory of a full-rate decode, and no AudioContext is needed */
+async function decodeLow(ab){const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  try{const oc=new OC(2,1,11025);return await new Promise((res,rej)=>{const p=oc.decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)})}
+  catch(e){ensure();return await ctx.decodeAudioData(ab)}}
 async function aqRun(){if(aqBusy)return;aqBusy=true;
-  while(AQ.length){const t=AQ.shift();if(t.ana||t.anaP)continue;
-    try{const c=await IDB.get('ana_'+tkey(t));
-      if(c&&c.b&&(c.v>=2||MOBILE||SAFE||anaSkip.has(tkey(t)))){t.ana=unpackAna(c);t.dur=c.dur;t.sr=c.sr;t.anaSt='';renderLibSoon();continue}
-      if(t.fetchP)await t.fetchP.catch(()=>{});if(!t.file){t.anaSt=t.anaSt||'Gagal';continue}
-      if(t.ana||t.anaP)continue;
-      const key=tkey(t);
-      if(SAFE||anaSkip.has(key)||MOBILE&&t.size>45e6){t.anaSt='Dianalisis saat di-load';renderLibSoon();continue}
-      t.anaSt='Menganalisis…';renderLibSoon();ensure();LS.set('anaTry',key);
-      try{const buf=await ctx.decodeAudioData(await t.file.arrayBuffer());t.dur=buf.duration;t.sr=buf.sampleRate;bufHold=MOBILE?{}:{t,b:buf};
-      await ensureAna(t,buf)}finally{LS.set('anaTry',null)}
-    }catch(e){console.log(e);t.anaSt='Gagal dianalisis'}
-    renderLibSoon()}
-  aqBusy=false}
+  while(AQ.length||AQ2.length){
+    const t=AQ.length?AQ.shift():AQ2.shift();let did=false;if(t.anaP||t.ana&&!t.stale||!tracks.includes(t)){aqDone++;continue}
+    const key=tkey(t);
+    try{const c=await IDB.get('ana_'+key);
+      if(c&&c.b){t.ana=unpackAna(c);t.dur=c.dur;t.sr=c.sr||t.sr;t.stale=(c.v||1)<ANAV}
+      if(t.stale&&!t.redo&&t.file){t.redo=true;t.anaSt='Analisis ulang (antre)';AQ2.push(t);renderLibSoon();continue}
+      if(t.stale||!t.ana){
+        if(t.fetchP){t.anaSt='Mengunduh…';await t.fetchP.catch(()=>{})}
+        if(!t.file){t.anaSt=t.anaSt&&t.anaSt!=='Mengunduh…'?t.anaSt:'Gagal diunduh';t.anaFin=true;t.stale=false}
+        else if(SAFE||anaSkip.has(key)||MOBILE&&t.size>120e6){t.anaSt=t.ana?'':'Dilewati (tanpa grid otomatis)';t.anaFin=true;t.stale=false}
+        else{did=true;t.anaSt=t.stale?'Analisis ulang…':'Menganalisis…';renderLibSoon();
+          /* stay out of the way: wait while a deck is decoding its own track, or the tab is hidden on a phone */
+          for(let w=0;w<400&&(decks.some(d=>d.bgBusy)||MOBILE&&document.hidden);w++)await nap(250);
+          LS.set('anaTry',key);
+          try{let ab=await t.file.arrayBuffer();t.anaSt=(t.stale?'Analisis ulang':'Menganalisis')+'… membaca audio';renderLibSoon();
+            let buf=await decodeLow(ab);ab=null;t.dur=buf.duration;t.anaSt=(t.stale?'Analisis ulang':'Menganalisis')+'… BPM & grid';renderLibSoon();
+            t.anaP=anaBuf(t,buf);buf=null;const a=await t.anaP;t.anaP=null;
+            if(!a){t.stale=false;t.anaFin=true;t.anaSt=t.ana?'':'Analisis gagal'}else t.anaSt=''}
+          finally{LS.set('anaTry',null);t.anaP=null}}}
+      else t.anaSt=''
+    }catch(e){console.log(e);t.anaP=null;t.stale=false;t.anaFin=true;t.anaSt='Gagal dianalisis'}
+    aqDone++;renderLibSoon();decks.forEach(d=>{if(d.track===t&&t.ana&&!t.stale&&d.peaks!==t.ana)d.anaIn(t)});
+    if(t.want!=null&&anaReady(t)){const d=t.want;t.want=null;decks[d].load(t)}
+    if(did)await nap(MOBILE?500:120)}
+  aqBusy=false;aqN=aqDone=0;renderLibSoon()}
 
 if(!/^#remote-/.test(location.hash))restoreLib();
 /* ---------- streaming sources ---------- */
@@ -2145,7 +2207,7 @@ async function streamSearch(){const src=$('#sSrc').value,q=$('#sq').value.trim()
 $('#sGo').addEventListener('click',streamSearch);$('#sq').addEventListener('keydown',e=>{if(e.key==='Enter')streamSearch()});
 $('#sJid').value=LS.get('jamid','');$('#sSrc').addEventListener('change',()=>{$('#sJam').hidden=$('#sSrc').value!=='jamendo'});
 $('#sList').addEventListener('click',e=>{const b=e.target.closest('.ld');if(!b)return;const o=sRes[+b.dataset.i];if(!o)return;ensure();const t=addRemote(o);
-  if(b.dataset.d!=null)decks[+b.dataset.d].load(t);else toast('“'+o.name+'” ditambahkan ke Pustaka, sedang diunduh dan dianalisis')});
+  if(b.dataset.d!=null)wantLoad(t,+b.dataset.d,true);else toast('“'+o.name+'” ditambahkan ke Pustaka, sedang diunduh dan dianalisis')});
 $('#sUrlGo').addEventListener('click',()=>{const v=$('#sUrl').value.trim();let u;try{u=new URL(v)}catch(e){return toast('Link tidak valid')}
   if(!/^https?:$/.test(u.protocol))return toast('Link harus http/https');ensure();
   const nm=decodeURIComponent(u.pathname.split('/').pop()||u.hostname).replace(/\.[^.]+$/,'')||'Lagu dari link';
@@ -2239,6 +2301,8 @@ $('#cMic').addEventListener('input',()=>{cfg.micLvl=+$('#cMic').value;cfgSave();
 $('#cBoothL').addEventListener('input',()=>{cfg.boothLvl=+$('#cBoothL').value;cfgSave();if(ctx)M.boothG.gain.setTargetAtTime(cfg.boothLvl,ctx.currentTime,.02)});
 $('#cBooth').addEventListener('change',()=>{cfg.booth=$('#cBooth').value;cfgSave();boothApply()});$('#cBooth').addEventListener('focus',listOutputs);
 $('#cSpr').addEventListener('change',()=>{cfg.spr=+$('#cSpr').value;cfgSave()});
+$('#cBpr').value=cfg.bpr||'auto';$('#cBpr').addEventListener('change',()=>{cfg.bpr=$('#cBpr').value;cfgSave();
+  decks.forEach(d=>{const a=d.track&&d.track.ana;if(a&&!d.gm&&a.bpm){d.bpm=bpmR(a.bpm);d.uiPitch();d.uiGrid();d.drawMarks()}});renderLib();toast('Rentang BPM: '+$('#cBpr').selectedOptions[0].textContent)});
 $('#cRel').value=cfg.rel;$('#cRel').addEventListener('change',()=>{cfg.rel=$('#cRel').value;LS.set('cfg',cfg)});$('#cSr').value=cfg.sr;$('#cLat').value=cfg.lat;$('#cLim').checked=cfg.lim;$('#cRec').value=cfg.rec;
 $('#bSet').addEventListener('click',()=>{updStat();openLayer('setl')});
 $('#cLim').addEventListener('change',e=>{cfg.lim=e.target.checked;LS.set('cfg',cfg);limRoute();updStat()});
