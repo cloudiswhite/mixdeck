@@ -880,6 +880,9 @@ function impulse(c,sec,decay=2.5,pre=0){const r=c.sampleRate,n=Math.floor(r*sec)
     for(let i=p;i<n;i++){const x=i-p,t=x/m,a=.9-.78*Math.sqrt(t);l1+=((Math.random()*2-1)-l1)*a;l2+=(l1-l2)*a;
       d[i]=l2*Math.exp(-x*k)*Math.min(1,x/fi)*(t>.9?(1-t)*10:1)*(x<.07*r?.7+x/(.07*r)*.3:1)}}return b}
 function crushCurve(bits){const n=4096,c=new Float32Array(n),st=Math.pow(2,bits-1);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.round(x*st)/st}return c}
+/* loop curves. LOOPCLIP sits between x0.25 and x4: y=x up to 0.8, then a soft knee to 1.5 max. LOOPSAT: tanh with slope 1 at zero. */
+const LOOPCLIP=(()=>{const n=2049,c=new Float32Array(n);for(let i=0;i<n;i++){const u=i/1024-1,x=Math.abs(u*4),y=x<.8?x:.8+.7*Math.tanh((x-.8)/.7);c[i]=Math.sign(u)*y/4}return c})();
+const LOOPSAT=(()=>{const n=2049,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/1024-1;c[i]=Math.tanh(1.3*x)/1.3}return c})();
 function satCurve(k){const n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/511.5-1;c[i]=Math.tanh(x*k)/Math.tanh(k)}return c}
 const mtof=m=>440*Math.pow(2,(m-69)/12);
 function kick(c,out,t,v=1){const o=c.createOscillator(),g=c.createGain();o.frequency.setValueAtTime(170,t);o.frequency.exponentialRampToValueAtTime(46,t+.11);
@@ -1202,18 +1205,20 @@ const BS=Object.assign({fx:'echo',bi:3,ch:'M',on:false,lvl:.6,prm:.5},LS.get('bf
 const BF={E:null,
 build(){const c=ctx,g=()=>c.createGain(),E={};this.send=g();this.send.gain.value=0;this.wet=g();this.wet.gain.value=0;
   const bq=(t,f,q)=>{const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q??.6;return b};
-  const dly=(i,fbv,flt)=>{const d=c.createDelay(8),fb=g();fb.gain.value=fbv;i.connect(d);let tail=d;if(flt){const fs=[].concat(flt);d.connect(fs[0]);for(let k=1;k<fs.length;k++)fs[k-1].connect(fs[k]);tail=fs[fs.length-1]}tail.connect(fb);fb.connect(d);return{d,fb,tail}};
+  const dly=(i,fbv,flt)=>{const d=c.createDelay(8),fb=g();fb.gain.value=fbv;i.connect(d);let tail=d;if(flt){const fs=[].concat(flt);d.connect(fs[0]);for(let k=1;k<fs.length;k++)fs[k-1].connect(fs[k]);tail=fs[fs.length-1]}const sc=clipper();tail.connect(sc.i);sc.o.connect(fb);fb.connect(d);return{d,fb,tail}};
+  /* repeats pass a soft clipper inside the loop: transparent below -2 dB, so the echo can never build up without end */
+  function clipper(){const a=g(),ws=c.createWaveShaper(),b=g();a.gain.value=.25;ws.curve=LOOPCLIP;b.gain.value=4;a.connect(ws);ws.connect(b);return{i:a,o:b}}
   const bt=(d,t)=>d.delayTime.setTargetAtTime(Math.min(7.9,t),c.currentTime,.03);
-  {const i=g(),x=dly(i,.3,[bq('lowpass',9000),bq('highpass',70)]);E.delay={in:i,out:x.d,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=p*.7;return 'FB '+Math.round(p*70)+'%'}}}
-  {const i=g(),f=bq('lowpass',4200),h=bq('highpass',110);const x=dly(i,.6,[f,h]);E.echo={in:i,out:h,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=.3+p*.6;return 'FB '+Math.round(30+p*60)+'%'}}}
-  {const i=g(),o=g(),dl=c.createDelay(8),dr=c.createDelay(8),fb=g(),pl=c.createStereoPanner(),pr=c.createStereoPanner();pl.pan.value=-1;pr.pan.value=1;fb.gain.value=.55;
-   i.connect(dl);dl.connect(pl);pl.connect(o);dl.connect(dr);dr.connect(pr);pr.connect(o);dr.connect(fb);fb.connect(dl);
-   E.ping={in:i,out:o,tail:1,beat:t=>{bt(dl,t);bt(dr,t)},prm:p=>{fb.gain.value=.25+p*.65;return 'FB '+Math.round(25+p*65)+'%'}}}
-  {const i=g(),f=c.createBiquadFilter();f.type='highpass';f.frequency.value=350;const x=dly(i,.8,f);
-   E.spiral={in:i,out:x.d,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=.6+p*.38;f.frequency.value=150+p*900;return 'FB '+Math.round(60+p*38)+'%'}}}
-  {const i=g(),sat=c.createWaveShaper(),f=c.createBiquadFilter(),lfo=c.createOscillator(),lg=g();sat.curve=satCurve(1.8);f.type='lowpass';f.frequency.value=2600;lfo.frequency.value=.7;lg.gain.value=.0022;
+  {const i=g(),x=dly(i,.3,[bq('lowpass',9000,-3),bq('highpass',70,-3)]);E.delay={in:i,out:x.d,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=p*.7;return 'FB '+Math.round(p*70)+'%'}}}
+  {const i=g(),f=bq('lowpass',4200,-3),h=bq('highpass',110,-3);const x=dly(i,.55,[f,h]);E.echo={in:i,out:h,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=.3+p*.55;return 'FB '+Math.round(30+p*55)+'%'}}}
+  {const i=g(),o=g(),dl=c.createDelay(8),dr=c.createDelay(8),fb=g(),pl=c.createStereoPanner(),pr=c.createStereoPanner();pl.pan.value=-1;pr.pan.value=1;fb.gain.value=.55;o.gain.value=.7;
+   i.connect(dl);dl.connect(pl);pl.connect(o);dl.connect(dr);dr.connect(pr);pr.connect(o);const pc=clipper();dr.connect(pc.i);pc.o.connect(fb);fb.connect(dl);
+   E.ping={in:i,out:o,tail:1,beat:t=>{bt(dl,t);bt(dr,t)},prm:p=>{fb.gain.value=.25+p*.6;return 'FB '+Math.round(25+p*60)+'%'}}}
+  {const i=g(),f=c.createBiquadFilter();f.type='highpass';f.frequency.value=350;f.Q.value=-3;const x=dly(i,.8,f);
+   E.spiral={in:i,out:x.d,tail:1,beat:t=>bt(x.d,t),prm:p=>{x.fb.gain.value=.6+p*.3;f.frequency.value=150+p*900;return 'FB '+Math.round(60+p*30)+'%'}}}
+  {const i=g(),sat=c.createWaveShaper(),f=c.createBiquadFilter(),lfo=c.createOscillator(),lg=g();sat.curve=LOOPSAT;f.type='lowpass';f.frequency.value=2600;f.Q.value=-3;lfo.frequency.value=.7;lg.gain.value=.0022;
    const d=c.createDelay(8),fb=g();fb.gain.value=.6;i.connect(d);d.connect(sat);sat.connect(f);f.connect(fb);fb.connect(d);lfo.connect(lg);lg.connect(d.delayTime);lfo.start();
-   E.tape={in:i,out:f,tail:1,beat:t=>bt(d,t),prm:p=>{fb.gain.value=.3+p*.62;return 'FB '+Math.round(30+p*62)+'%'}}}
+   E.tape={in:i,out:f,tail:1,beat:t=>bt(d,t),prm:p=>{fb.gain.value=.3+p*.55;return 'FB '+Math.round(30+p*55)+'%'}}}
   {const i=g(),pre=c.createDelay(.2),cv=c.createConvolver(),f=c.createBiquadFilter(),h=bq('highpass',180,.5);pre.delayTime.value=.025;cv.buffer=impulse(c,3.2,2.5);f.type='lowpass';
    i.connect(h);h.connect(pre);pre.connect(cv);cv.connect(f);E.reverb={in:i,out:f,tail:1,wg:1.2,beat:t=>{pre.delayTime.setTargetAtTime(Math.min(.19,t/16),c.currentTime,.05)},prm:p=>{f.frequency.setTargetAtTime(700*Math.pow(24,p),c.currentTime,.03);return 'Tone '+Math.round(p*100)+'%'}}}
   {const i=g(),gate=g(),og=g(),cs=c.createConstantSource();gate.gain.value=0;i.connect(gate);const sm=bq('lowpass',180,.5);sm.connect(og);og.connect(gate.gain);cs.connect(gate.gain);cs.start();let osc=null,dmin=0;
@@ -1246,7 +1251,7 @@ route(){if(!this.E)return;try{this.srcN&&this.srcN.disconnect(this.send)}catch(e
   [M.fxDry,decks[0].bDry,decks[1].bDry].forEach(n=>n&&n.gain.setTargetAtTime(1,ctx.currentTime,.01));
   this.srcN=this.srcNode();this.srcN.connect(this.send);this.wet.connect(this.dstNode());this.apply()},
 select(k,first){if(!this.E)return;const old=this.cur;if(old){try{this.send.disconnect()}catch(e){}try{old.out.disconnect(this.wet)}catch(e){}}
-  BS.fx=k;const e=this.E[k];this.cur=e;this.send.connect(e.in);e.out.connect(this.wet);if(e.mode)this.fx({mode:e.mode,rr:e.mode==='roll'?1:0});this.apply();if(BS.on)this.kick()},
+  BS.fx=k;const e=this.E[k];this.cur=e;this.send.connect(e.in);e.out.connect(this.wet);this.fx(e.mode?{mode:e.mode,rr:e.mode==='roll'?1:0}:{mode:'off'});this.apply();if(BS.on)this.kick()},
 bpm(){if(BS.ch!=='M'){const d=decks[BS.ch==='A'?0:1];return d.bpm?d.bpmEff():120}
   let best=null,bv=-1;decks.forEach((d,i)=>{if(!d.bpm)return;const v=(d.playing?1:.01)*d.mx.fader*(i?X.gb??1:X.ga??1);if(v>bv){bv=v;best=d}});return best?best.bpmEff():120},
 beatSec(){return BEATS[BS.bi]*60/this.bpm()},
@@ -1261,7 +1266,7 @@ apply(){if(!this.E||!ctx||!this.cur)return;const e=this.cur,t=ctx.currentTime,bs
   $('#bfName').textContent=BFL.find(x=>x[0]===BS.fx)[1].toUpperCase();$('#bfBeat').textContent=['pitch','crush'].includes(BS.fx)?'—':BEATL[BS.bi];
   $('#bfMs').textContent=['pitch','crush'].includes(BS.fx)?this.lastBpm.toFixed(1)+' BPM':Math.round(bs*1000)+' ms';$('#bfCh').textContent=BS.ch==='M'?'MASTER':'CH '+(BS.ch==='A'?1:2);$('#bfPrm').textContent=pl;
   $('#bfOn').classList.toggle('on',on);$$('#bfList button').forEach(b=>b.classList.toggle('on',b.dataset.k===BS.fx));$$('#bfChs button').forEach(b=>b.classList.toggle('on',b.dataset.ch===BS.ch));
-  LS.set('bfx',BS)}
+  clearTimeout(this.lsT);this.lsT=setTimeout(()=>LS.set('bfx',BS),400)}
 };
 function bfxUIOnly(){$('#bfName').textContent=BFL.find(x=>x[0]===BS.fx)[1].toUpperCase();$('#bfBeat').textContent=BEATL[BS.bi];$('#bfCh').textContent=BS.ch==='M'?'MASTER':'CH '+(BS.ch==='A'?1:2);
   $$('#bfList button').forEach(b=>b.classList.toggle('on',b.dataset.k===BS.fx));$$('#bfChs button').forEach(b=>b.classList.toggle('on',b.dataset.ch===BS.ch))}
@@ -1492,6 +1497,7 @@ grain(r){const N=this.N,H=this.H,S=this.S,Q=this.Q,T=this.T,m=this.W-1,bM=this.b
   for(const g of this.g)if(!g.on){g.on=true;g.rp=best;g.k=0;return}
   const g=this.g[0].k>this.g[1].k?this.g[0]:this.g[1];g.on=true;g.rp=best;g.k=0}
 run(iL,iR,oL,oR){const n=oL.length;
+  if(this.mode==='off'){oL.fill(0);if(oR!==oL)oR.fill(0);return}
   if(this.mode==='pitch'){const r=Math.pow(2,this.st/12),N=this.N,H=this.H,w=this.win,m=this.W-1,bL=this.bL,bR=this.bR,bM=this.bM;
     for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a,t=this.T&m;bL[t]=a;bR[t]=b;bM[t]=a+b;this.T++;
       if(this.nx<=0){this.grain(r);this.nx=H}this.nx--;
@@ -1541,7 +1547,7 @@ build(){
   this.hp.connect(this.cDry);this.cDry.connect(this.cMix);this.hp.connect(this.ws);this.ws.connect(this.cWet);this.cWet.connect(this.cMix);this.cMix.connect(this.post);
   this.spS=g();this.spS.gain.value=0;this.spC=c.createConvolver();this.spC.buffer=impulse(c,2.6,2.2,.01);this.spF=bq('lowpass',20000);
   this.spH=bq('highpass',160,.5);this.cMix.connect(this.spS);this.spS.connect(this.spH);this.spH.connect(this.spC);this.spC.connect(this.spF);this.spF.connect(this.post);
-  this.dbS=g();this.dbS.gain.value=0;this.dbD=c.createDelay(2);this.dbD.delayTime.value=.36;this.dbFb=g();this.dbFb.gain.value=.6;this.dbF=bq('lowpass',20000);
+  this.dbS=g();this.dbS.gain.value=0;this.dbD=c.createDelay(2);this.dbD.delayTime.value=.36;this.dbFb=g();this.dbFb.gain.value=.6;this.dbF=bq('lowpass',20000,-3);
   this.cMix.connect(this.dbS);this.dbS.connect(this.dbD);this.dbD.connect(this.dbF);this.dbF.connect(this.dbFb);this.dbFb.connect(this.dbD);this.dbF.connect(this.post);
   this.nz=c.createBufferSource();this.nz.buffer=noiseBuf(c,2);this.nz.loop=true;this.nF=bq('highpass',200,.9);this.nG=g();this.nG.gain.value=0;this.nz.connect(this.nF);this.nF.connect(this.nG);this.nG.connect(this.post);this.nz.start();
   this.bDry=g();this.chOut=g();this.post.connect(this.bDry);this.bDry.connect(this.chOut);
@@ -2144,7 +2150,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16u';const ERRLOG=[];
+const APPV='2026-12-16v';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
