@@ -1321,11 +1321,11 @@ VCore.prototype.msg=function(m){switch(m.t){
   case'buf':this.a0=m.a0;this.a1=m.a1||m.a0;this.bsr=m.sr;this.sm=null;break;
   case'stm':this.sm=m.s;if(this.sN)this.stBands();break;
   case'stl':this.sTg=m.lv.slice();break;
-  case'start':this.on=true;this.mode=m.mode;this.p=m.p;this.v=m.v;this.tv=m.tv;this.k=m.k;this.hand=false;this.wsA=false;if(m.kl!=null)this.kl=m.kl;break;
+  case'start':this.on=true;this.mode=m.mode;this.p=m.p;this.v=m.v;this.tv=m.tv;this.k=m.k;this.hand=false;this.wsA=false;this.pvX=0;if(m.kl!=null)this.kl=m.kl;break;
   case'kl':this.kl=m.on;break;
   case'ks':this.ks=m.f||1;this.wsA=false;break;
   case'mot':if(m.mode!=null)this.mode=m.mode;if(m.tv!=null)this.tv=m.tv;if(m.k!=null)this.k=m.k;if(m.v!=null)this.v=m.v;this.hand=false;break;
-  case'p':this.wsA=false;this.off=0;this.h0+=m.p-this.p;this.hb+=m.p-this.p;this.ht+=m.p-this.p;this.p=m.p;break;
+  case'p':this.wsA=false;this.pvX=0;this.off=0;this.h0+=m.p-this.p;this.hb+=m.p-this.p;this.ht+=m.p-this.p;this.p=m.p;break;
   case'touch':this.mode='scr';this.hand=true;this.h0=this.p;this.hb=this.p;this.ht=this.p;this.hv=0;this.hT=0;this.off=0;this.age=0;break;
   case'hand':{const nb=this.h0+m.hd;this.off=this.ht-nb;this.hb=nb;this.hT=m.hv;this.age=0;break}
   case'loop':this.lo=m.on;this.ls=m.s;this.le=m.e;break;
@@ -1340,19 +1340,24 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1,pS=t
       v+=w2*(this.ht-p)*dt+w2d*(this.hv-v);}
     else v+=(this.tv-v)*this.k;
     if(v>24)v=24;else if(v<-24)v=-24;
-    /* Master Tempo: pitch-locked time-stretch (WSOLA) while the motor plays */
-    const ws=(this.kl||this.ks!==1)&&this.mode==='play'&&!this.hand&&v>.2;
-    if(ws&&!this.wsA){this.wsInit(p);this.wsA=true}else if(!ws)this.wsA=false;
-    let l=0,r=0;
-    if(ws){if(this.fi>=this.wH)this.wsFrame(p,this.kl?this.ks:this.ks*v);this.wsOut();l=this.wl;r=this.wr}
+    /* Master Tempo / key shift (phase vocoder) only once the platter runs at its set speed: while it spins up after a
+       scratch, a start or a brake it plays like vinyl (pitch follows speed), then fades into MT over ~10 ms. Time-stretching
+       the spin-up (down to 0.2x) was the robotic sound right after a scratch. */
+    const atv=this.tv<0?-this.tv:this.tv,dv=v-this.tv<0?this.tv-v:v-this.tv;
+    const ws=(this.kl||this.ks!==1)&&this.mode==='play'&&!this.hand&&v>.05&&this.tv>.05&&dv<(this.wsA?.3*atv+.02:.012*atv+.002);
+    if(ws&&!this.wsA){this.pvInit(p,this.kl?this.ks:this.ks*v);this.wsA=true}
+    let l=0,r=0,pl=0,pr=0;const xm=this.pvX||0;
+    if(this.wsA){if(this.pi>=this.pH)this.pvHop(p,this.kl?this.ks:this.ks*(v>.05?v:.05));pl=this.oL[this.pi];pr=this.oR[this.pi];this.pi++}
+    const tx=ws?1:0;this.pvX=tx>xm?Math.min(1,xm+1/512):tx<xm?Math.max(0,xm-1/512):xm;if(!ws&&this.pvX<=0)this.wsA=false;
     p+=v*dt;
-    if(this.lo&&!this.hand&&v>0&&this.le>this.ls&&p>=this.le){p-=this.le-this.ls;this.wsA=false}
+    if(this.lo&&!this.hand&&v>0&&this.le>this.ls&&p>=this.le){p-=this.le-this.ls;this.wsA=false;this.pvX=0}
     if(p<0){p=0;if(v<0&&!this.hand)v=0}
-    if(!ws){const x=p*br,i=x|0;
+    if(xm<1){const x=p*br,i=x|0;
     if(i<N-3){const f=x-i;l=H(a0,i,f);r=a1===a0?l:H(a1,i,f)}}
+    if(xm>0){l+=(pl-l)*xm;r+=(pr-r)*xm}
     /* anti-alias low-pass only where aliasing would start (cut-off ≈ 0.45·sr/speed). It used to close much earlier, which made
        fast scratches dull; a CDJ's digital scratch stays crisp */
-    const av=v<0?-v:v,c=ws||av<=1.1?1:1-Math.exp(-2.83/av);
+    const av=v<0?-v:v,c=xm>0||av<=1.1?1:1-Math.exp(-2.83/av);
     f0+=(l-f0)*c;f1+=(f0-f1)*c;f2+=(r-f2)*c;f3+=(f2-f3)*c;
     /* tiny gain ramp near standstill removes DC clicks when the hand stops */
     const tg=av>.02?1:av/.02;vg+=(tg-vg)*.02;
@@ -1393,35 +1398,62 @@ VCore.prototype.stRun=function(o0,o1,p0,p1){if(!this.sN)this.stInit();const tg=t
     if(++this.sc>=H){this.sc=0;this.stFrame();this.sWarm++;
       if(this.sMix>=1||!need)for(let q=0;q<4;q++){lv[q]+=(tg[q]-lv[q])*.3;if(Math.abs(tg[q]-lv[q])<1e-3)lv[q]=tg[q]}}}};
 VCore.prototype.rp=function(){return this.p-(this.sMix>.5?this.sN*this.v/this.sr:0)};
-VCore.prototype.wsSetup=function(){const sr=this.sr,H=2*Math.round(400*sr/48000),N=2*H;this.wH=H;this.wN=N;this.wD=H>>2; /* search ±4 ms: bigger windows let the bass period (≈18 ms) drive the match, so drums skipped/repeated 15–18 ms chunks */
-  this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
-  this.ob0=new Float32Array(H);this.ob1=new Float32Array(H);this.fo0=new Float32Array(H);this.fo1=new Float32Array(H);this.fi=H;
-  this.cn=new Float32Array(H);this.cc=new Float32Array(H+2*this.wD)};
 VCore.prototype.rd=function(a,t){const x=t*this.bsr,i=x|0;if(i<1||i>=a.length-3)return 0;const f=x-i,xm=a[i-1],x0=a[i],x1=a[i+1],x2=a[i+2];
   return((((.5*(x2-xm)+1.5*(x0-x1))*f+(xm-2.5*x0+2*x1-.5*x2))*f+.5*(x1-xm))*f+x0)};
-VCore.prototype.wsInit=function(p){if(!this.win)this.wsSetup();const H=this.wH,sr=this.sr,a0=this.a0,a1=this.a1,w=this.win,f=this.kl?this.ks:this.ks*(this.v>.2?this.v:1);this.ps=p-H*f/sr;
-  for(let k=0;k<H;k++){const t=this.ps+(k+H)*f/sr;this.ob0[k]=this.rd(a0,t)*w[k+H];this.ob1[k]=(a1===a0?this.ob0[k]/w[k+H]:this.rd(a1,t))*w[k+H]}this.fi=H};
-/* WSOLA step: only picks where the next grain starts. The grain itself is read sample by sample in run() (wsOut), so the
-   work is spread evenly over the audio callbacks; building it all at once made a CPU spike that slow laptops heard as dropouts */
-VCore.prototype.wsFrame=function(p,f){f=f||1;const H=this.wH,D=this.wD,sr=this.sr/f,a0=this.a0,br=this.bsr,n0=a0.length-1,ns=this.ps+H/sr;let s=ns;
-  const at=t=>{const i=Math.round(t*br);return i>0&&i<n0?a0[i]:0};
-  if(Math.abs(p-ns)*sr>=1.5){const Q=8,L=H/Q|0,M=(2*D)/Q|0,cn=this.cn,cc=this.cc;
-    for(let j=0;j<L;j++)cn[j]=at(ns+j*Q/sr);
-    for(let j=0;j<L+M;j++)cc[j]=at(p+(j*Q-D)/sr);
-    let en=0;for(let j=0;j<L;j++)en+=cn[j]*cn[j];const sn=Math.sqrt(en)+1e-9;
-    /* score = similarity minus a small cost for being away from the ideal spot p. Without that cost the natural continuation
-       always wins (it matches itself perfectly), so the error grows until it is forced back by a big 8 ms jump: an audible
-       hiccup every few hundred ms. With it, timing is corrected in small steps wherever the waveform matches well. */
-    let e=0;for(let j=0;j<L;j++)e+=cc[j]*cc[j];let best=0,bc=-1e30;
-    for(let o=0;o<=M;o++){let c=0;for(let j=0;j<L;j++)c+=cn[j]*cc[o+j];const sc=c/(Math.sqrt(e+1e-9)*sn)-.6*Math.abs(o*Q-D)/D;if(sc>bc){bc=sc;best=o}e+=cc[o+L]*cc[o+L]-cc[o]*cc[o];if(e<0)e=0}
-    const F=this.cF||(this.cF=new Float32Array(H>>2)),K=H>>2;for(let j=0;j<K;j++)F[j]=at(ns+4*j/sr);
-    const sim=t=>{let c=0,e2=0;for(let j=0;j<K;j++){const x=at(t+4*j/sr);c+=F[j]*x;e2+=x*x}return c/Math.sqrt(e2+1e-9)};
-    let bt=p+(best*Q-D)/sr,bv=sim(bt);for(let d=-Q+1;d<Q;d++){if(!d)continue;const t=bt+d/sr,v2=sim(t);if(v2>bv){bv=v2;bt=t}}
-    s=bt}
-  this.ps=s;this.wsr=sr;this.fi=0};
-VCore.prototype.wsOut=function(){const k=this.fi,H=this.wH,w=this.win,a0=this.a0,a1=this.a1,mono=a1===a0,s=this.ps,sr=this.wsr;
-  const t=s+k/sr,L=this.rd(a0,t)*w[k],R=mono?L:this.rd(a1,t)*w[k];this.wl=this.ob0[k]+L;this.wr=this.ob1[k]+R;
-  const t2=t+H/sr,L2=this.rd(a0,t2)*w[k+H];this.ob0[k]=L2;this.ob1[k]=mono?L2:this.rd(a1,t2)*w[k+H];this.fi=k+1};
+/* ---- Master Tempo / key shift: phase-locked phase vocoder (replaces WSOLA, which sounded robotic at big tempo changes).
+   Random access to the decoded track lets every hop analyse two frames: one at the play head and one exactly one hop
+   (at the reading speed) earlier. Their phase difference is the true phase advance per bin, so no frequency estimation or
+   unwrapping is needed and any (changing) tempo works. Identity phase locking (Laroche & Dolson) keeps each spectral peak's
+   neighbours coherent (no phasiness); on drum hits the phases are reset above 200 Hz so attacks stay sharp. One rotation per
+   bin from the mid (L+R) spectrum is applied to both channels, so the stereo image is kept. */
+VCore.prototype.pvSetup=function(){const sr=this.sr,N=sr>60000?4096:2048,H=N/4,K=N/2+1;this.pN=N;this.pH=H;
+  const F=n=>new Float32Array(n);this.pw=F(N);for(let i=0;i<N;i++)this.pw[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+  this.xr=F(N);this.xi=F(N);this.br=F(N);this.bi=F(N);this.aL=F(N);this.aR=F(N);this.oL=F(H);this.oR=F(H);
+  this.Sr=F(K);this.Si=F(K);this.mg=F(K);this.ro=F(K);this.io=F(K);this.pk=new Int32Array(K);this.pi=H;this.pFirst=true;
+  if(!this.sRev||this.sRev.length!==N){let lg=0;while((1<<lg)<N)lg++;this.sRev=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);this.sRev[i]=r}
+    this.sCos=F(N/2);this.sSin=F(N/2);for(let i=0;i<N/2;i++){this.sCos[i]=Math.cos(2*Math.PI*i/N);this.sSin[i]=Math.sin(2*Math.PI*i/N)}}};
+/* start (or restart) at play head p, reading speed f: pre-fill the overlap-add with three plain frames so output is complete at once */
+VCore.prototype.pvInit=function(p,f){if(!this.pN||this.sRev.length!==this.pN)this.pvSetup();const N=this.pN,H=this.pH,sr=this.sr,w=this.pw,a0=this.a0,a1=this.a1,mono=a1===a0,aL=this.aL,aR=this.aR,g=1/1.5;
+  aL.fill(0);aR.fill(0);const c0=p+(N/2)*f/sr;
+  for(let m=3;m>=1;m--){const c=c0-m*H*f/sr;for(let j=0;j<N;j++){const t=c+(j-N/2)*f/sr,ww=w[j]*w[j]*g,l=this.rd(a0,t);aL[j]+=l*ww;aR[j]+=(mono?l:this.rd(a1,t))*ww}
+    aL.copyWithin(0,H);aR.copyWithin(0,H);aL.fill(0,N-H);aR.fill(0,N-H)}
+  this.pi=H;this.pFirst=true;this.pTr=false};
+VCore.prototype.pvHop=function(p,f){const N=this.pN,H=this.pH,K=N/2+1,sr=this.sr,w=this.pw,a0=this.a0,a1=this.a1,mono=a1===a0,xr=this.xr,xi=this.xi,br=this.br,bi=this.bi;
+  const c=p+(N/2)*f/sr,cb=c-H*f/sr;
+  for(let j=0;j<N;j++){const d=(j-N/2)*f/sr,t=c+d,tb=cb+d,l=this.rd(a0,t),r=mono?l:this.rd(a1,t),lb=this.rd(a0,tb);
+    xr[j]=l*w[j];xi[j]=r*w[j];br[j]=(mono?2*lb:lb+this.rd(a1,tb))*w[j];bi[j]=0}
+  this.fft(xr,xi,false);this.fft(br,bi,false);
+  const mg=this.mg,Sr=this.Sr,Si=this.Si,ro=this.ro,io=this.io,pk=this.pk,kc=Math.round(200*N/sr),eps=1e-9;
+  /* mid spectrum of frame A from the packed L+iR transform: M[k] = Z[k] + conj(Z[N-k]) - i(Z[k] - conj(Z[N-k])) / ... (L+R) */
+  let fl=0,ea=0;
+  for(let k=0;k<K;k++){const n=(N-k)&(N-1),zr=xr[k],zi=xi[k],wr=xr[n],wi=xi[n];
+    const Lr=.5*(zr+wr),Li=.5*(zi-wi),Rr=.5*(zi+wi),Ri=-.5*(zr-wr),Mr=Lr+Rr,Mi=Li+Ri,m=Math.sqrt(Mr*Mr+Mi*Mi);mg[k]=m;
+    if(k>kc){const mb=Math.sqrt(br[k]*br[k]+bi[k]*bi[k]);ea+=m;if(m>mb)fl+=m-mb}}
+  /* drum hit: much more energy above 200 Hz than one hop earlier -> reset phases there (once per hit) */
+  const tr=ea>1e-6&&fl/ea>.3,reset=tr&&!this.pTr;this.pTr=tr;
+  /* peaks of the mid magnitude, each bin follows the rotation of its nearest peak */
+  let np=0;for(let k=2;k<K-2;k++){const m=mg[k];if(m>mg[k-1]&&m>=mg[k+1]&&m>mg[k-2]&&m>=mg[k+2]&&m>1e-7)pk[np++]=k}
+  const first=this.pFirst;this.pFirst=false;
+  const rot=(k)=>{ /* rotation e^{i theta} = S_prev * conj(B)/|B| */
+    if(first||reset&&k>kc){ro[k]=1;io[k]=0;return}
+    const bR=br[k],bI=bi[k],bm=Math.sqrt(bR*bR+bI*bI);if(bm<eps){ro[k]=1;io[k]=0;return}
+    const sr0=Sr[k],si0=Si[k];ro[k]=(sr0*bR+si0*bI)/bm;io[k]=(si0*bR-sr0*bI)/bm};
+  for(let q=0;q<np;q++)rot(pk[q]);
+  /* apply: Y = X * rot(peak of region), new synth phase S = rot * A/|A| */
+  let q=0;
+  for(let k=0;k<K;k++){while(q+1<np&&(k-pk[q])>(pk[q+1]-k))q++;
+    let cr=1,ci=0;if(np){const p0=pk[q];cr=ro[p0];ci=io[p0]}else if(!first){rot(k);cr=ro[k];ci=io[k]}
+    if(reset&&k>kc||k===0||k===N/2){cr=1;ci=0}
+    const n=(N-k)&(N-1),zr=xr[k],zi=xi[k],wr=xr[n],wi=xi[n];
+    const Lr=.5*(zr+wr),Li=.5*(zi-wi),Rr=.5*(zi+wi),Ri=-.5*(zr-wr),Mr=Lr+Rr,Mi=Li+Ri,m=mg[k];
+    if(m>eps){Sr[k]=(cr*Mr-ci*Mi)/m;Si[k]=(cr*Mi+ci*Mr)/m}else{Sr[k]=cr;Si[k]=ci}
+    /* rotated L and R, stored for the packed inverse transform */
+    const yLr=Lr*cr-Li*ci,yLi=Lr*ci+Li*cr,yRr=Rr*cr-Ri*ci,yRi=Rr*ci+Ri*cr;
+    br[k]=yLr-yRi;bi[k]=yLi+yRr;if(k>0&&k<N/2){br[n]=yLr+yRi;bi[n]=-yLi+yRr}}
+  this.fft(br,bi,true);
+  const aL=this.aL,aR=this.aR,g=1/(1.5*N);
+  for(let j=0;j<N;j++){aL[j]+=br[j]*w[j]*g;aR[j]+=bi[j]*w[j]*g}
+  this.oL.set(aL.subarray(0,H));this.oR.set(aR.subarray(0,H));aL.copyWithin(0,H);aR.copyWithin(0,H);aL.fill(0,N-H);aR.fill(0,N-H);this.pi=0};
 class FxCore{constructor(sr){this.sr=sr;this.mode='pitch';this.st=0;this.bs=.5;this.rr=true;this.cx=.5;this.cnt=0;this.hL=0;this.hR=0;
   const W=this.W=65536;this.bL=new Float32Array(W);this.bR=new Float32Array(W);this.bM=new Float32Array(W);this.T=0;
   const N=this.N=2*Math.round(.022*sr);this.H=N>>1;this.S=Math.round(.012*sr);this.Q=4;this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
@@ -1455,7 +1487,7 @@ run(iL,iR,oL,oR){const n=oL.length;
     for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a;if(this.cnt++%hold===0){this.hL=Math.round(a*q)/q;this.hR=Math.round(b*q)/q}oL[k]=this.hL;oR[k]=this.hR}}}}
 let VW=null;
 function vwLoad(){if(VW)return VW;
-  const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame','wsOut','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
+  const src=VCore.toString()+['msg','run','rd','pvSetup','pvInit','pvHop','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
   'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=6){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0,currentTime+128/sampleRate])}return true}}registerProcessor("veng",P);'+
   '\n'+FxCore.toString()+'\nclass FP extends AudioWorkletProcessor{constructor(){super();this.c=new FxCore(sampleRate);this.port.onmessage=e=>this.c.msg(e.data)}'+
@@ -2067,7 +2099,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16p';const ERRLOG=[];
+const APPV='2026-12-16q';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
