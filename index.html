@@ -330,7 +330,7 @@ body.ph[data-v=mix] .strip{gap:0 4px}
 body.ph[data-v=mix] .strip .knob{width:46px}body.ph[data-v=mix] .strip .knob svg{width:32px;height:32px}
 body.ph[data-v=mix] #mixer .knob span{font-size:11px;line-height:1}
 body.ph[data-v=mix] .strip .sm{width:44px;min-height:30px;font-size:13px}
-body.ph[data-v=mix] .strip .fcol{height:clamp(80px,29vh,150px)}
+body.ph[data-v=mix] .strip .fcol{height:clamp(80px,34vh,170px)}body.ph[data-v=mix] .strip .fader.v i{left:-5px;right:-5px}body.ph[data-v=mix] .strips{justify-content:center}
 body.ph[data-v=mix] .mvus{height:clamp(56px,22vh,120px)}
 body.ph[data-v=mix] .mcen{gap:2px;padding-top:0}
 body.ph[data-v=mix] .mcen .knob svg{width:28px;height:28px}
@@ -355,7 +355,13 @@ body.ph[data-v=fx] .bfl{gap:4px}body.ph[data-v=fx] .bfl button{min-height:32px;p
 body.ph[data-v=fx] .bfc{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 body.ph[data-v=fx] .bfc .seg button,body.ph[data-v=fx] .bfc .seg span{min-height:36px;font-size:14px}
 body.ph[data-v=fx] .bfc .knob{width:auto;flex-direction:row;gap:4px}body.ph[data-v=fx] .bfc .knob svg{width:30px;height:30px}
-body.ph[data-v=fx] .onb{height:40px;min-width:90px;margin-left:auto}
+body.ph[data-v=fx] .onb{height:38px;min-width:76px;margin-left:auto}
+body.ph[data-v=fx] .bfl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}body.ph[data-v=fx] .bfl button{padding:0 4px;white-space:nowrap;overflow:hidden}
+body.ph[data-v=fx] .bfc{flex-wrap:nowrap}body.ph[data-v=fx] #bfX>span,body.ph[data-v=fx] .bfc .seg:first-child span{display:none}
+body.ph[data-v=fx] .bfc .seg button{padding:0 8px}
+body.ph[data-v=fx] #bfx{align-content:space-between}
+body.ph[data-v=fx] .bfl button{min-height:clamp(32px,10vh,46px)}
+body.ph[data-v=fx] .bfc .seg button,body.ph[data-v=fx] .bfc .seg span{min-height:clamp(36px,12vh,54px)}body.ph[data-v=fx] .onb{height:clamp(38px,12vh,54px)}
 
 /* portrait phone: stacked, page scrolls */
 body.ph.pt #rig{grid-template-columns:minmax(0,1fr);gap:6px;padding:6px}
@@ -417,7 +423,7 @@ body.ph.ls #rig{grid-template-rows:auto minmax(0,1fr)}
 body.ph #wv{height:clamp(58px,20vh,96px);border-width:1px;border-radius:8px}
 body.ph .wvz{flex-direction:row;top:auto;bottom:3px;transform:none}body.ph .wvz button{width:30px;height:24px;font-size:15px}
 /* mixer & fx views keep a slim waveform on top so the song flow stays visible */
-body.ph[data-v=mix] #wv,body.ph[data-v=fx] #wv{height:clamp(48px,15vh,72px)}
+
 body.ph.ls[data-v=mix] #rig,body.ph.ls[data-v=fx] #rig{grid-template-rows:auto minmax(0,1fr)}
 body.ph.ls[data-v=fx] #bfx,body.ph.ls[data-v=fx] #mixer{grid-row:2}
 body.ph.ls[data-v=mix] #mixer{grid-row:2}
@@ -1792,8 +1798,12 @@ function drawWave(){const cv=$('#wvc');if(!cv.offsetParent)return;const W=cv.wid
   decks.forEach((d,i)=>{g.save();g.translate(0,i?h+gap:0);g.beginPath();g.rect(0,0,W,h);g.clip();g.lx=40;drawLane(d,g,W,h,r);g.lx=0;
     const fs=Math.max(11,Math.min(15,h/r*.28));g.font='700 '+(fs*r)+'px "Barlow Condensed",sans-serif';
     g.fillStyle=i?'#3fb6ff':'#ff7a45';g.fillRect(0,0,(fs+8)*r,(fs+4)*r);g.fillStyle='#000';g.fillText(String(i+1),4*r,(fs+1)*r);
-    let x=(fs+14)*r;if(d.bpm){g.fillStyle='#ffc36b';const t=d.bpmEff().toFixed(1)+' BPM';g.fillText(t,x,(fs+1)*r);x+=g.measureText(t).width+12*r}
-    if(d.track){g.fillStyle='#8ea4bd';let n=d.track.name;while(n.length>3&&x+g.measureText(n).width>W/2-14*r)n=n.slice(0,-2)+'…';if(n.length>3)g.fillText(n,x,(fs+1)*r)}
+    /* label sits on a dark plate so it stays readable over the waveform (slim phone lanes) */
+    const x0=(fs+8)*r;let x=(fs+14)*r,bt=d.bpm?d.bpmEff().toFixed(1)+' BPM':'',n=d.track?d.track.name:'';const bw=bt?g.measureText(bt).width+12*r:0;
+    if(n){while(n.length>3&&x+bw+g.measureText(n).width>W/2-14*r)n=n.slice(0,-2)+'…';if(n.length<=3)n=''}
+    const xe=x+bw+(n?g.measureText(n).width:0)+6*r;if(bt||n){g.fillStyle='rgba(2,3,5,.78)';g.fillRect(x0,0,xe-x0,(fs+4)*r)}
+    if(bt){g.fillStyle='#ffc36b';g.fillText(bt,x,(fs+1)*r);x+=bw}
+    if(n){g.fillStyle='#a9bbd0';g.fillText(n,x,(fs+1)*r)}
     g.restore()});
   g.fillStyle='#1b1e24';g.fillRect(0,h,W,gap);g.fillStyle='#ff3b3b';g.fillRect(W/2-r,0,2*r,H)}
 const setZoom=z=>{zoomSec=clamp(z,1.5,32);LS.set('zoom',zoomSec)};
