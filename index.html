@@ -1306,7 +1306,7 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1,pS=t
     const ws=(this.kl||this.ks!==1)&&this.mode==='play'&&!this.hand&&v>.2;
     if(ws&&!this.wsA){this.wsInit(p);this.wsA=true}else if(!ws)this.wsA=false;
     let l=0,r=0;
-    if(ws){if(this.fi>=this.wH)this.wsFrame(p,this.kl?this.ks:this.ks*v);l=this.fo0[this.fi];r=this.fo1[this.fi];this.fi++}
+    if(ws){if(this.fi>=this.wH)this.wsFrame(p,this.kl?this.ks:this.ks*v);this.wsOut();l=this.wl;r=this.wr}
     p+=v*dt;
     if(this.lo&&!this.hand&&v>0&&this.le>this.ls&&p>=this.le){p-=this.le-this.ls;this.wsA=false}
     if(p<0){p=0;if(v<0&&!this.hand)v=0}
@@ -1354,7 +1354,7 @@ VCore.prototype.stRun=function(o0,o1,p0,p1){if(!this.sN)this.stInit();const tg=t
     if(++this.sc>=H){this.sc=0;this.stFrame();this.sWarm++;
       if(this.sMix>=1||!need)for(let q=0;q<4;q++){lv[q]+=(tg[q]-lv[q])*.3;if(Math.abs(tg[q]-lv[q])<1e-3)lv[q]=tg[q]}}}};
 VCore.prototype.rp=function(){return this.p-(this.sMix>.5?this.sN*this.v/this.sr:0)};
-VCore.prototype.wsSetup=function(){const sr=this.sr,H=2*Math.round(400*sr/48000),N=2*H;this.wH=H;this.wN=N;this.wD=H>>1;
+VCore.prototype.wsSetup=function(){const sr=this.sr,H=2*Math.round(400*sr/48000),N=2*H;this.wH=H;this.wN=N;this.wD=H>>2; /* search ±4 ms: bigger windows let the bass period (≈18 ms) drive the match, so drums skipped/repeated 15–18 ms chunks */
   this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
   this.ob0=new Float32Array(H);this.ob1=new Float32Array(H);this.fo0=new Float32Array(H);this.fo1=new Float32Array(H);this.fi=H;
   this.cn=new Float32Array(H);this.cc=new Float32Array(H+2*this.wD)};
@@ -1362,17 +1362,27 @@ VCore.prototype.rd=function(a,t){const x=t*this.bsr,i=x|0;if(i<1||i>=a.length-3)
   return((((.5*(x2-xm)+1.5*(x0-x1))*f+(xm-2.5*x0+2*x1-.5*x2))*f+.5*(x1-xm))*f+x0)};
 VCore.prototype.wsInit=function(p){if(!this.win)this.wsSetup();const H=this.wH,sr=this.sr,a0=this.a0,a1=this.a1,w=this.win,f=this.kl?this.ks:this.ks*(this.v>.2?this.v:1);this.ps=p-H*f/sr;
   for(let k=0;k<H;k++){const t=this.ps+(k+H)*f/sr;this.ob0[k]=this.rd(a0,t)*w[k+H];this.ob1[k]=(a1===a0?this.ob0[k]/w[k+H]:this.rd(a1,t))*w[k+H]}this.fi=H};
-VCore.prototype.wsFrame=function(p,f){f=f||1;const H=this.wH,N=this.wN,D=this.wD,sr=this.sr/f,a0=this.a0,a1=this.a1,w=this.win,ns=this.ps+H/sr;let s=ns;
-  if(Math.abs(p-ns)*sr>=1.5){const Q=4,L=H/Q|0,M=(2*D)/Q|0,cn=this.cn,cc=this.cc;
-    for(let j=0;j<L;j++)cn[j]=this.rd(a0,ns+j*Q/sr);
-    for(let j=0;j<L+M;j++)cc[j]=this.rd(a0,p+(j*Q-D)/sr);
+/* WSOLA step: only picks where the next grain starts. The grain itself is read sample by sample in run() (wsOut), so the
+   work is spread evenly over the audio callbacks; building it all at once made a CPU spike that slow laptops heard as dropouts */
+VCore.prototype.wsFrame=function(p,f){f=f||1;const H=this.wH,D=this.wD,sr=this.sr/f,a0=this.a0,br=this.bsr,n0=a0.length-1,ns=this.ps+H/sr;let s=ns;
+  const at=t=>{const i=Math.round(t*br);return i>0&&i<n0?a0[i]:0};
+  if(Math.abs(p-ns)*sr>=1.5){const Q=8,L=H/Q|0,M=(2*D)/Q|0,cn=this.cn,cc=this.cc;
+    for(let j=0;j<L;j++)cn[j]=at(ns+j*Q/sr);
+    for(let j=0;j<L+M;j++)cc[j]=at(p+(j*Q-D)/sr);
+    let en=0;for(let j=0;j<L;j++)en+=cn[j]*cn[j];const sn=Math.sqrt(en)+1e-9;
+    /* score = similarity minus a small cost for being away from the ideal spot p. Without that cost the natural continuation
+       always wins (it matches itself perfectly), so the error grows until it is forced back by a big 8 ms jump: an audible
+       hiccup every few hundred ms. With it, timing is corrected in small steps wherever the waveform matches well. */
     let e=0;for(let j=0;j<L;j++)e+=cc[j]*cc[j];let best=0,bc=-1e30;
-    for(let o=0;o<=M;o++){let c=0;for(let j=0;j<L;j++)c+=cn[j]*cc[o+j];const sc=c/Math.sqrt(e+1e-9);if(sc>bc){bc=sc;best=o}e+=cc[o+L]*cc[o+L]-cc[o]*cc[o];if(e<0)e=0}
-    s=p+(best*Q-D)/sr}
-  this.ps=s;const mono=a1===a0;
-  for(let k=0;k<N;k++){const t=s+k/sr,L=this.rd(a0,t)*w[k],R=mono?L:this.rd(a1,t)*w[k];
-    if(k<H){this.fo0[k]=this.ob0[k]+L;this.fo1[k]=this.ob1[k]+R}else{this.ob0[k-H]=L;this.ob1[k-H]=R}}
-  this.fi=0};
+    for(let o=0;o<=M;o++){let c=0;for(let j=0;j<L;j++)c+=cn[j]*cc[o+j];const sc=c/(Math.sqrt(e+1e-9)*sn)-.6*Math.abs(o*Q-D)/D;if(sc>bc){bc=sc;best=o}e+=cc[o+L]*cc[o+L]-cc[o]*cc[o];if(e<0)e=0}
+    const F=this.cF||(this.cF=new Float32Array(H>>2)),K=H>>2;for(let j=0;j<K;j++)F[j]=at(ns+4*j/sr);
+    const sim=t=>{let c=0,e2=0;for(let j=0;j<K;j++){const x=at(t+4*j/sr);c+=F[j]*x;e2+=x*x}return c/Math.sqrt(e2+1e-9)};
+    let bt=p+(best*Q-D)/sr,bv=sim(bt);for(let d=-Q+1;d<Q;d++){if(!d)continue;const t=bt+d/sr,v2=sim(t);if(v2>bv){bv=v2;bt=t}}
+    s=bt}
+  this.ps=s;this.wsr=sr;this.fi=0};
+VCore.prototype.wsOut=function(){const k=this.fi,H=this.wH,w=this.win,a0=this.a0,a1=this.a1,mono=a1===a0,s=this.ps,sr=this.wsr;
+  const t=s+k/sr,L=this.rd(a0,t)*w[k],R=mono?L:this.rd(a1,t)*w[k];this.wl=this.ob0[k]+L;this.wr=this.ob1[k]+R;
+  const t2=t+H/sr,L2=this.rd(a0,t2)*w[k+H];this.ob0[k]=L2;this.ob1[k]=mono?L2:this.rd(a1,t2)*w[k+H];this.fi=k+1};
 class FxCore{constructor(sr){this.sr=sr;this.mode='pitch';this.st=0;this.bs=.5;this.rr=true;this.cx=.5;this.cnt=0;this.hL=0;this.hR=0;
   const W=this.W=65536;this.bL=new Float32Array(W);this.bR=new Float32Array(W);this.bM=new Float32Array(W);this.T=0;
   const N=this.N=2*Math.round(.022*sr);this.H=N>>1;this.S=Math.round(.012*sr);this.Q=4;this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
@@ -1406,7 +1416,7 @@ run(iL,iR,oL,oR){const n=oL.length;
     for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a;if(this.cnt++%hold===0){this.hL=Math.round(a*q)/q;this.hR=Math.round(b*q)/q}oL[k]=this.hL;oR[k]=this.hR}}}}
 let VW=null;
 function vwLoad(){if(VW)return VW;
-  const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
+  const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame','wsOut','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
   'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=6){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0,currentTime+128/sampleRate])}return true}}registerProcessor("veng",P);'+
   '\n'+FxCore.toString()+'\nclass FP extends AudioWorkletProcessor{constructor(){super();this.c=new FxCore(sampleRate);this.port.onmessage=e=>this.c.msg(e.data)}'+
@@ -1997,7 +2007,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16l';const ERRLOG=[];
+const APPV='2026-12-16m';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
