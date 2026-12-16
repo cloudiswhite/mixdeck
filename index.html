@@ -1359,7 +1359,7 @@ let VW=null;
 function vwLoad(){if(VW)return VW;
   const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
-  'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=3){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0])}return true}}registerProcessor("veng",P);'+
+  'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=3){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0,currentTime+128/sampleRate])}return true}}registerProcessor("veng",P);'+
   '\n'+FxCore.toString()+'\nclass FP extends AudioWorkletProcessor{constructor(){super();this.c=new FxCore(sampleRate);this.port.onmessage=e=>this.c.msg(e.data)}'+
   'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);return true}}registerProcessor("bfxp",FP);';
   VW=new Promise((res,rej)=>{try{if(!ctx.audioWorklet)return rej();const u=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));ctx.audioWorklet.addModule(u).then(res,rej)}catch(e){rej(e)}});
@@ -1398,9 +1398,9 @@ build(){
   this.chOut.connect(this.fad);this.fad.connect(this.xf);this.xf.connect(M.bus);this.xf.connect(this.an);this.chOut.connect(this.cueG);this.cueG.connect(M.cue);
   this.engG=g();this.engG.connect(this.trim);this.eq=[];this.engReady=false;
   vwLoad().then(()=>{this.eng=new AudioWorkletNode(c,'veng',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
-    this.eng.port.onmessage=e=>{const m=e.data,S=this.S;S.p=m[0];S.v=m[1];S.rt=performance.now()};this.eng.connect(this.engG);this.engMode='worklet';this.engUp()})
+    this.eng.port.onmessage=e=>{const m=e.data,S=this.S;S.p=m[0];S.v=m[1];S.ct=m[3];S.rt=S.cr=performance.now()};this.eng.connect(this.engG);this.engMode='worklet';this.engUp()})
   .catch(()=>{const core=this.core=new VCore(c.sampleRate),sp=this.eng=c.createScriptProcessor(512,0,2);
-    sp.onaudioprocess=e=>{core.run(e.outputBuffer.getChannelData(0),e.outputBuffer.getChannelData(1));const S=this.S;S.p=core.rp();S.v=core.v;S.rt=performance.now()};
+    sp.onaudioprocess=e=>{core.run(e.outputBuffer.getChannelData(0),e.outputBuffer.getChannelData(1));const S=this.S;S.p=core.rp();S.v=core.v;S.ct=e.playbackTime+e.outputBuffer.duration;S.rt=S.cr=performance.now()};
     sp.connect(this.engG);this.engMode='script';this.engUp()});
   this.applyMx();
 }
@@ -1442,14 +1442,15 @@ applyRate(){this.elRate(clamp(this.curRate(),.25,4));this.reanchorBL();if(this.r
   else if(this.S.on&&this.S.mode==='play'){if(this.engCanPlay())this.ep({t:'mot',tv:this.curRate()});else this.engStop(true,true)}}
 /* display clock: advances smoothly at the playing rate every frame and is pulled gently toward the
    audio position, so jittery position reports from the audio thread do not make the waveform stutter */
-vpos(){const now=performance.now(),p=this.pos(),v=this._vp;
+vpos(){const now=FT||performance.now(),p=this.pos(),v=this._vp;
   if(!v||now-v.n>200){this._vp={t:p,n:now};return p}
-  if(now===v.n)return v.t;
+  if(now<=v.n)return v.t;
   const S=this.S,dt=(now-v.n)/1000,rate=S.on?S.v:(this.playing&&!this.el.paused?this.el.playbackRate:0);
   let t=v.t+rate*dt;const err=p-t,scr=S.on&&S.mode!=='play';
   if(Math.abs(err)>(scr?.25:.06))t=p;else t+=err*(scr?.45:.06);
   v.t=t;v.n=now;return t}
-pos(){const S=this.S;if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
+pos(){const S=this.S;if(S.on&&S.cr===S.rt&&S.ct>0){const h=heardT();if(h!=null)return Math.max(0,S.p+S.v*clamp(h-S.ct,-.5,.25))}
+  if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
   if(ct!==this._ct){this._ct=ct;this._ts=now}
   return this.playing&&!this.el.paused?ct+Math.min(.25,(now-this._ts)/1000)*this.el.playbackRate:ct}
 seekEl(t){try{this.el.currentTime=t}catch(e){}this._ct=t;this._ts=performance.now()}
@@ -1761,26 +1762,35 @@ tick(now,fno){
 /* ---------- zoom waveform (RGB 3-band) ---------- */
 let zoomSec=LS.get('zoom',6);
 function drawZoom(d){const cv=d.$.zw;if(!cv.offsetParent)return;drawLane(d,cv.getContext('2d'),cv.width,cv.height,DPR())}
-let WV_BUF=new Float32Array(0);
-const PHC={INTRO:'#3a7bd5',UP:'#e0a43a',DOWN:'#7a5cd6',CHORUS:'#e5484d',OUTRO:'#2f9e8f'};
-function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
-  if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',(g.lx||10)*r,H/2+5*r);return}
-  const p=d.peaks,nb=p.bands[0].length,t=d.vpos(),Vs=zoomSec*d.rate(),t0=t-Vs/2,k=Vs/W,mid=H/2,stp=Math.max(1,Math.round(1.5*r));
-  if(d.loop.on||d.loop.e>d.loop.s){const x0=(d.loop.s-t0)/k,x1=(d.loop.e-t0)/k;g.fillStyle=d.loop.on?'rgba(255,210,63,.18)':'rgba(255,255,255,.05)';g.fillRect(x0,0,x1-x0,H)}
-  /* CDJ style 3-band: one column per device pixel, columns anchored to song time, linear interpolation when zoomed in,
-     peak-hold when zoomed out, soft gamma so quiet detail stays visible, smooth mirrored outline per band */
-  const cols=['#1f62ff','#ff9a1f','#ffffff'],edge=['#6fa0ff','#ffc46b','#ffffff'],sc=[.97,.74,.5],PR=p.PR,spp=k*PR,n0=Math.floor(t0/k),nx=Math.ceil(W)+2;
-  const V=WV_BUF.length>=nx*3?WV_BUF:(WV_BUF=new Float32Array(nx*3+64)),X0=n0*k;
+let WV_BUF=new Float32Array(0),FT=0;
+/* audio clock of what is being heard right now (context seconds), so the waveform follows the sound card
+   clock instead of the arrival time of position messages (which come in bursts on some drivers) */
+function heardT(){if(!ctx||ctx.state!=='running'||!ctx.getOutputTimestamp)return null;const ts=ctx.getOutputTimestamp();
+  if(!ts||!(ts.performanceTime>0))return null;const t=ts.contextTime+(performance.now()-ts.performanceTime)/1000;return Math.abs(t-ctx.currentTime)<.5?t:null}
+function wvBands(g,p,X0,k,nx,H){const nb=p.bands[0].length,mid=H/2,cols=['#1f62ff','#ff9a1f','#ffffff'],sc=[.97,.74,.5],PR=p.PR,spp=k*PR;
+  const V=WV_BUF.length>=nx*3?WV_BUF:(WV_BUF=new Float32Array(nx*3+64));
   for(let b=0;b<3;b++){const arr=p.bands[b];
     for(let i=0;i<nx;i++){const tt=X0+i*k;let m=0;
       if(tt>=0){const f=tt*PR;if(spp<=1){const j=Math.floor(f);if(j<nb-1){const u=f-j;m=arr[j]+(arr[j+1]-arr[j])*u}else if(j<nb)m=arr[j]}
         else{const a=Math.floor(f),e=Math.min(nb,Math.max(a+1,Math.floor(f+spp)));for(let j=a;j<e;j++)if(arr[j]>m)m=arr[j]}}
       V[b*nx+i]=m>0?Math.pow(m,.85):0}}
-  const xo=(X0-t0)/k;
-  for(let b=0;b<3;b++){const o=b*nx;g.beginPath();g.moveTo(xo,mid);
-    for(let i=0;i<nx;i++)g.lineTo(xo+i,mid-V[o+i]*mid*sc[b]);
-    for(let i=nx-1;i>=0;i--)g.lineTo(xo+i,mid+V[o+i]*mid*sc[b]);
-    g.closePath();g.fillStyle=cols[b];g.fill()}
+  for(let b=0;b<3;b++){const o=b*nx;g.beginPath();g.moveTo(0,mid);
+    for(let i=0;i<nx;i++)g.lineTo(i,mid-V[o+i]*mid*sc[b]);
+    for(let i=nx-1;i>=0;i--)g.lineTo(i,mid+V[o+i]*mid*sc[b]);
+    g.closePath();g.fillStyle=cols[b];g.fill()}}
+const PHC={INTRO:'#3a7bd5',UP:'#e0a43a',DOWN:'#7a5cd6',CHORUS:'#e5484d',OUTRO:'#2f9e8f'};
+function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
+  if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',(g.lx||10)*r,H/2+5*r);return}
+  const p=d.peaks,nb=p.bands[0].length,t=d.vpos(),Vs=zoomSec*d.rate(),t0=t-Vs/2,k=Vs/W,mid=H/2,stp=Math.max(1,Math.round(1.5*r));
+  if(d.loop.on||d.loop.e>d.loop.s){const x0=(d.loop.s-t0)/k,x1=(d.loop.e-t0)/k;g.fillStyle=d.loop.on?'rgba(255,210,63,.18)':'rgba(255,255,255,.05)';g.fillRect(x0,0,x1-x0,H)}
+  /* CDJ style 3-band waveform. The bands are rendered once into an off-screen strip 3 screens wide (columns anchored to song time,
+     one per device pixel, interpolated when zoomed in, peak-hold when zoomed out); every frame only blits that strip at a
+     sub-pixel offset, so scrolling stays smooth even on phones. The strip is rebuilt when the view nears its edge or zoom/tempo changes. */
+  {const ck=g.lx?'c':'z',WC=d._wc||(d._wc={}),C=WC[ck]||(WC[ck]={cv:document.createElement('canvas'),T0:0,k:0,W:0,H:0,p:null}),SW=Math.ceil(W*3);
+   if(C.p!==p||C.H!==H||C.W!==SW||Math.abs(C.k-k)>k*1e-4||t0<C.T0+W*.08*k||t0+W*k>C.T0+(SW-W*.08)*k){
+     C.p=p;C.H=H;C.W=SW;C.k=k;C.T0=Math.floor((t0-W*k)/k)*k;if(C.cv.width!==SW)C.cv.width=SW;if(C.cv.height!==H)C.cv.height=H;
+     const cg=C.cv.getContext('2d');cg.clearRect(0,0,SW,H);wvBands(cg,p,C.T0,k,SW,H)}
+   g.drawImage(C.cv,(C.T0-t0)/k,0)}
   if(d.bpm){const bl=60/d.bpm;let n=Math.ceil((t0-d.grid)/bl);for(;;n++){const bt=d.grid+n*bl;if(bt>t0+Vs)break;const x=(bt-t0)/k,dn=((n%4)+4)%4===0;
     g.fillStyle=dn?'rgba(255,60,60,.95)':'rgba(255,255,255,.5)';g.fillRect(x,0,dn?2*r:r,6*r);g.fillRect(x,H-6*r,dn?2*r:r,6*r);if(dn){g.fillStyle='rgba(255,255,255,.18)';g.fillRect(x,0,r,H)}}}
   d.hot.forEach((h,i)=>{if(h==null)return;const x=(h-t0)/k;if(x<-10||x>W+10)return;g.fillStyle=HC[i];g.beginPath();g.moveTo(x,0);g.lineTo(x+9*r,0);g.lineTo(x,10*r);g.fill();g.fillRect(x,0,1.5*r,H);
@@ -2221,7 +2231,7 @@ const tmp=new Float32Array(512),vuS=[0,0,0,0];
 const lvl=an=>{an.getFloatTimeDomainData(tmp);let m=0;for(let i=0;i<tmp.length;i++){const v=Math.abs(tmp[i]);if(v>m)m=v}return clamp((20*Math.log10(m+1e-6)+42)/42,0,1)};
 const vuEls=[$('#vuA b'),$('#vuB b'),$('#vuML b'),$('#vuMR b')],mvu=$('.mvu b');let fno=0;
 setInterval(()=>{decks.forEach(d=>{const L=d.loop;if(!d.buf||!L.on||d.bl||d.S.on||!d.playing||!(L.e>L.s))return;const t=d.pos();if(t>=L.e-.004)d.seekEl(L.s+Math.max(0,(t-L.e)%(L.e-L.s)))})},4);
-function frame(now){fno++;
+function frame(now){fno++;FT=now;
   decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.ld)drawZoom(d)});drawWave();
   if(ctx){const ls=[lvl(decks[0].an),lvl(decks[1].an),lvl(M.anL),lvl(M.anR)];
     ls.forEach((v,i)=>{vuS[i]=Math.max(v,vuS[i]-.025);vuEls[i].style.height=((1-vuS[i])*100).toFixed(1)+'%'});mvu.style.width=((1-Math.max(vuS[2],vuS[3]))*100).toFixed(1)+'%';
