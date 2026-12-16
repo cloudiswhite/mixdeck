@@ -38,6 +38,7 @@ app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 <header><app-header>
   <div class="logo">MIX<b>D</b><i>ECK</i><small>PRO</small></div>
   <div class="seg vsw" id="vsw" role="tablist" aria-label="Tampilan"><button data-v="deck" class="on">DECK</button><button data-v="pad">PAD</button><button data-v="mix">MIXER</button><button data-v="fx">FX</button></div>
+  <button class="tb bug" id="bBug" aria-label="Lapor bug"><span>🐞</span><i> Lapor Bug</i></button>
   <button class="tb" id="bLib">Pustaka</button>
   <button class="tb rec" id="bRec">● Rekam</button>
   <button class="tb" id="bSplit">Split cue</button>
@@ -548,6 +549,12 @@ body.learning [data-mid]{outline:1px dashed #ffd23f88;outline-offset:2px}
 <style>
 .layer{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center;background:#000b}
 .layer.on{display:flex}
+.tb.bug{border-color:#ff5a4a66}.tb.bug span{font-size:15px}
+.tb.bug i{font-style:normal}body.ph .tb.bug i{display:none}
+.bugp .bgl{display:block;margin:8px 0;font:600 14px Barlow,sans-serif;color:var(--dim)}
+.bugp textarea,.bugp input{display:block;width:100%;margin-top:4px;background:var(--well);border:1px solid var(--ln);border-radius:8px;padding:8px;color:var(--ink);font:15px Barlow,sans-serif;resize:vertical}
+.bugp pre{white-space:pre-wrap;font-size:11px;color:var(--dim);max-height:140px;overflow:auto;background:var(--well);padding:6px;border-radius:6px}
+.bugp .bgb{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .sheet{width:min(780px,100%);max-height:90vh;overflow:auto;background:#17191d;border:1px solid var(--ln);border-radius:16px 16px 0 0;padding:14px 14px 22px;user-select:text;-webkit-user-select:text}
 .sh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .sh h2{margin:0 auto 0 0;font:700 26px/1.1 'Barlow Condensed'}
@@ -707,6 +714,15 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <p class="note" id="recNote"></p>
 </div></div>
 
+<div class="layer" id="bugl"><div class="sheet bugp">
+  <div class="sh"><h2>🐞 Lapor bug</h2><button class="tb x">Tutup</button></div>
+  <p class="note">Ceritakan apa yang terjadi. Info perangkat dan error terakhir ikut otomatis supaya bug-nya mudah dilacak.</p>
+  <label class="bgl">Apa yang terjadi? <textarea id="bugWhat" rows="3" placeholder="Contoh: suara putus saat scratch di deck 2"></textarea></label>
+  <label class="bgl">Langkah untuk mengulanginya (opsional) <textarea id="bugSteps" rows="2" placeholder="1. Load lagu  2. Tekan SYNC  3. ..."></textarea></label>
+  <label class="bgl">Nama / kontak (opsional) <input id="bugWho" placeholder="Nama atau @instagram"></label>
+  <details><summary>Info yang ikut dikirim</summary><pre id="bugInfo"></pre></details>
+  <div class="bgb"><button class="tb" id="bugGh">Kirim lewat GitHub</button><button class="tb" id="bugCp">Salin laporan</button></div>
+</div></div>
 <div id="toast" role="status"></div>
 <input type="file" id="fload" accept="audio/*,.mp3,.wav,.aiff,.aif,.m4a,.aac,.ogg,.flac" hidden>
 <input type="file" id="fsmp" accept="audio/*" hidden>
@@ -1867,6 +1883,22 @@ function closeLayers(){$$('.layer').forEach(l=>l.classList.remove('on'))}
 $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target.closest('.x'))closeLayers()}));
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
+/* ---------- bug report ---------- */
+const APPV='2026-12-16';const ERRLOG=[];
+window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
+window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
+function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
+  return ['Mixdeck versi '+APPV,'URL: '+location.href.split('#')[0],'Browser: '+navigator.userAgent,'Layar: '+innerWidth+'x'+innerHeight+' @'+(window.devicePixelRatio||1)+'x'+(b.classList.contains('ph')?' (HP, tampilan '+(b.dataset.v||'-')+')':' (desktop)'),
+    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Lagu di library: '+tracks.length,d,'Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
+function bugText(){const w=$('#bugWhat').value.trim(),st=$('#bugSteps').value.trim(),who=$('#bugWho').value.trim();
+  return ['Masalah:',w||'(belum diisi)',st?'\nLangkah:\n'+st:'',who?'\nPelapor: '+who:'','\n--- info otomatis ---',bugInfo()].filter(Boolean).join('\n')}
+function bugRepo(){const h=location.hostname;if(/\.github\.io$/.test(h)){const o=h.split('.')[0],seg=location.pathname.split('/').filter(Boolean)[0];return o+'/'+(seg&&!/\.html?$/.test(seg)?seg:h)}return 'josuahbw/mixdeck'}
+$('#bBug').addEventListener('click',()=>{$('#bugInfo').textContent=bugInfo();openLayer('bugl');setTimeout(()=>$('#bugWhat').focus(),50)});
+const bugOk=()=>{if(!$('#bugWhat').value.trim()){toast('Tulis dulu apa yang terjadi');$('#bugWhat').focus();return false}return true};
+$('#bugGh').addEventListener('click',()=>{if(!bugOk())return;const t='[Bug] '+$('#bugWhat').value.trim().slice(0,70);let body=bugText();if(body.length>6000)body=body.slice(0,6000);
+  window.open('https://github.com/'+bugRepo()+'/issues/new?title='+encodeURIComponent(t)+'&body='+encodeURIComponent(body),'_blank','noopener')});
+$('#bugCp').addEventListener('click',async()=>{if(!bugOk())return;const t=bugText();try{await navigator.clipboard.writeText(t);toast('Laporan disalin')}catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');toast('Laporan disalin')}catch(_){toast('Gagal menyalin')}a.remove()}});
+
 
 
 /* ---------- background analysis on import (cached in IndexedDB) ---------- */
