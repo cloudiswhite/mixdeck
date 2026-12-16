@@ -1745,14 +1745,15 @@ tick(now,fno){
   if(this.sync&&this.bpm){const o=decks[1-this.i];if(o.bpm){const tp=(o.bpmEff()/this.bpm-1)/this.range;if(Math.abs(tp)<=1&&Math.abs(tp-this.pitch)>1e-4)this.setPitch(tp)}}
   if(fno%15===0&&ctx&&X.color==='dub'&&Math.abs(this.mx.color)>.02)this.applyColor();
   const d=this.dur(),f=t/d;
-  this.$.ind.style.transform='rotate('+((t/(+cfg.spr||1.8)*360)%360).toFixed(1)+'deg)';this.$.rg.style.setProperty('--p',f.toFixed(4));
-  this.$.el.textContent=fmt(t);this.$.rm.textContent='-'+fmt(d-t);
-  this.$.ph.style.left=(f*100).toFixed(3)+'%';this.$.pl.style.width=(f*100).toFixed(3)+'%';
-  const g=this.ghost();this.$.gh.style.display=g!=null?'block':'none';if(g!=null)this.$.gh.style.left=(g/d*100).toFixed(3)+'%';
-  if(this.bpm){const n=Math.floor((t-this.grid)/(60/this.bpm)+.001),bi=((n%4)+4)%4;this.$.phs.forEach((x,k)=>x.classList.toggle('on',k===bi));
+  /* DOM writes only when the value really changes: every write costs a style/layout pass, which makes Safari drop frames */
+  SS(this.$.ind,'transform','rotate('+((t/(+cfg.spr||1.8)*360)%360).toFixed(1)+'deg)');SP(this.$.rg,'--p',f.toFixed(3));
+  TX(this.$.el,fmt(t));TX(this.$.rm,'-'+fmt(d-t));
+  SS(this.$.ph,'left',(f*100).toFixed(2)+'%');SS(this.$.pl,'width',(f*100).toFixed(2)+'%');
+  const g=this.ghost();SS(this.$.gh,'display',g!=null?'block':'none');if(g!=null)SS(this.$.gh,'left',(g/d*100).toFixed(2)+'%');
+  if(this.bpm){const n=Math.floor((t-this.grid)/(60/this.bpm)+.001),bi=((n%4)+4)%4;if(bi!==this._bi){this._bi=bi;this.$.phs.forEach((x,k)=>x.classList.toggle('on',k===bi))}
     const o=decks[1-this.i],po=o.playing&&this.playing?this.phaseOff():null;
-    if(po!=null){this.$.phb.style.display='block';this.$.phb.style.left=(50-po*100).toFixed(1)+'%';this.$.fph.textContent=(po>0?'−':'+')+Math.round(Math.abs(po)*60000/this.bpmEff())+' ms';this.$.fph.classList.toggle('on',Math.abs(po)<.03)}
-    else{this.$.phb.style.display='none';this.$.fph.textContent=''}
+    if(po!=null){SS(this.$.phb,'display','block');SS(this.$.phb,'left',(50-po*100).toFixed(1)+'%');TX(this.$.fph,(po>0?'−':'+')+Math.round(Math.abs(po)*60000/this.bpmEff())+' ms');this.$.fph.classList.toggle('on',Math.abs(po)<.03)}
+    else{SS(this.$.phb,'display','none');TX(this.$.fph,'')}
     if(fno%6===0){const nm=this.nextMark(t),el=this.$.fcd;if(nm!=null&&el){const beats=Math.round((nm-t)/(60/this.bpm));el.textContent='⏭ '+Math.floor(beats/4)+'.'+(beats%4+1);el.classList.toggle('on',beats<=16)}else if(el)el.textContent=''}}
   if(fno%10===0)this.uiPlay();
   drawZoom(this);
@@ -1762,6 +1763,8 @@ tick(now,fno){
 /* ---------- zoom waveform (RGB 3-band) ---------- */
 let zoomSec=LS.get('zoom',6);
 function drawZoom(d){const cv=d.$.zw;if(!cv.offsetParent)return;drawLane(d,cv.getContext('2d'),cv.width,cv.height,DPR())}
+const SS=(e,k,v)=>{const c=e._ss||(e._ss={});if(c[k]!==v){c[k]=v;e.style[k]=v}},SP=(e,k,v)=>{const c=e._ss||(e._ss={});if(c[k]!==v){c[k]=v;e.style.setProperty(k,v)}},
+  TX=(e,v)=>{if(e._tx!==v){e._tx=v;e.textContent=v}};
 let WV_BUF=new Float32Array(0),FT=0;const FST=[];
 /* audio clock of what is being heard right now (context seconds), so the waveform follows the sound card
    clock instead of the arrival time of position messages (which come in bursts on some drivers) */
@@ -1769,17 +1772,32 @@ let HO=null;/* smoothed offset audio clock - performance clock, so jittery times
 function heardT(){if(!ctx||ctx.state!=='running'||!ctx.getOutputTimestamp)return null;const ts=ctx.getOutputTimestamp();
   if(!ts||!(ts.performanceTime>0))return null;const o=ts.contextTime-ts.performanceTime/1000;
   if(HO==null||Math.abs(o-HO)>.08)HO=o;else HO+=(o-HO)*.05;const t=performance.now()/1000+HO;return Math.abs(t-ctx.currentTime)<.5?t:null}
-function wvBands(g,p,X0,k,nx,H){const nb=p.bands[0].length,mid=H/2,cols=['#1f62ff','#ff9a1f','#ffffff'],sc=[.97,.74,.5],PR=p.PR,spp=k*PR;
-  const V=WV_BUF.length>=nx*3?WV_BUF:(WV_BUF=new Float32Array(nx*3+64));
+/* waveform tiles: WT device px wide, anchored to song time (tile i = columns i*WT.. at k s/px), rendered straight into
+   pixels (no paths: cheap and predictable on iPhone Safari) and drawn at whole device pixels so tiles join without seams */
+const WT=256;
+function wvCache(d,key,p,k,H){const WC=d._wc||(d._wc={});let C=WC[key];
+  if(!C||C.p!==p||C.H!==H||Math.abs(C.k-k)>k*1e-6){const pool=C?C.pool.concat([...C.t.values()].filter(Boolean)):[];
+    C=WC[key]={p,H,k,t:new Map(),pool,img:null,V:new Float32Array(WT*3)}}
+  return C}
+function wvTile(C,i,p,k,H){if(C.t.has(i))return C.t.get(i);const X0=i*WT*k;
+  if(X0+WT*k<=0||X0>=p.bands[0].length/p.PR){C.t.set(i,null);return null}
+  const cv=C.pool.pop()||document.createElement('canvas');if(cv.width!==WT)cv.width=WT;if(cv.height!==H)cv.height=H;
+  const g=cv.getContext('2d');if(!C.img||C.img.height!==H)C.img=g.createImageData(WT,H);
+  wvCols(p,X0,k,WT,C.V);wvPix(C.img,C.V,WT,H);g.putImageData(C.img,0,0);C.t.set(i,cv);return cv}
+function wvCols(p,X0,k,nx,V){const nb=p.bands[0].length,PR=p.PR,spp=k*PR;
   for(let b=0;b<3;b++){const arr=p.bands[b];
     for(let i=0;i<nx;i++){const tt=X0+i*k;let m=0;
       if(tt>=0){const f=tt*PR;if(spp<=1){const j=Math.floor(f);if(j<nb-1){const u=f-j;m=arr[j]+(arr[j+1]-arr[j])*u}else if(j<nb)m=arr[j]}
         else{const a=Math.floor(f),e=Math.min(nb,Math.max(a+1,Math.floor(f+spp)));for(let j=a;j<e;j++)if(arr[j]>m)m=arr[j]}}
-      V[b*nx+i]=m>0?Math.pow(m,.85):0}}
-  for(let b=0;b<3;b++){const o=b*nx;g.beginPath();g.moveTo(0,mid);
-    for(let i=0;i<nx;i++)g.lineTo(i,mid-V[o+i]*mid*sc[b]);
-    for(let i=nx-1;i>=0;i--)g.lineTo(i,mid+V[o+i]*mid*sc[b]);
-    g.closePath();g.fillStyle=cols[b];g.fill()}}
+      V[b*nx+i]=m>0?Math.pow(m,.85):0}}}
+const WVC=[[0x1f,0x62,0xff],[0xff,0x9a,0x1f],[0xff,0xff,0xff]],WVS=[.97,.74,.5];
+/* one column at a time: mirrored bands, inner bands painted over outer ones, edge pixels anti-aliased by coverage */
+function wvPix(img,V,nx,H){const D=img.data,mid=H/2;D.fill(0);
+  for(let x=0;x<nx;x++){const h0=V[x]*mid*WVS[0],h1=V[nx+x]*mid*WVS[1],h2=V[2*nx+x]*mid*WVS[2],hm=Math.max(h0,h1,h2);if(hm<.05)continue;
+    const ya=Math.max(0,Math.floor(mid-hm-1)),yb=Math.min(H-1,Math.ceil(mid+hm+1));
+    for(let y=ya;y<=yb;y++){const dd=Math.abs(y+.5-mid);let r=0,gg=0,bb=0,a=0;
+      for(let b=0;b<3;b++){const hb=b?(b>1?h2:h1):h0;let c=hb-dd+.5;if(c<=0)continue;if(c>1)c=1;const C=WVC[b];r=r*(1-c)+C[0]*c;gg=gg*(1-c)+C[1]*c;bb=bb*(1-c)+C[2]*c;a=a*(1-c)+c}
+      if(a>0){const o=(y*nx+x)*4;D[o]=r/a;D[o+1]=gg/a;D[o+2]=bb/a;D[o+3]=a*255}}}}
 const PHC={INTRO:'#3a7bd5',UP:'#e0a43a',DOWN:'#7a5cd6',CHORUS:'#e5484d',OUTRO:'#2f9e8f'};
 function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
   if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',(g.lx||10)*r,H/2+5*r);return}
@@ -1788,11 +1806,11 @@ function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
   /* CDJ style 3-band waveform. The bands are rendered once into an off-screen strip 3 screens wide (columns anchored to song time,
      one per device pixel, interpolated when zoomed in, peak-hold when zoomed out); every frame only blits that strip at a
      sub-pixel offset, so scrolling stays smooth even on phones. The strip is rebuilt when the view nears its edge or zoom/tempo changes. */
-  {const ck=g.lx?'c':'z',WC=d._wc||(d._wc={}),C=WC[ck]||(WC[ck]={cv:document.createElement('canvas'),T0:0,k:0,W:0,H:0,p:null}),SW=Math.ceil(W*3);
-   if(C.p!==p||C.H!==H||C.W!==SW||Math.abs(C.k-k)>k*1e-4||t0<C.T0+W*.08*k||t0+W*k>C.T0+(SW-W*.08)*k){
-     C.p=p;C.H=H;C.W=SW;C.k=k;C.T0=Math.floor((t0-W*k)/k)*k;if(C.cv.width!==SW)C.cv.width=SW;if(C.cv.height!==H)C.cv.height=H;
-     const cg=C.cv.getContext('2d');cg.clearRect(0,0,SW,H);wvBands(cg,p,C.T0,k,SW,H)}
-   g.drawImage(C.cv,(C.T0-t0)/k,0)}
+  {const C=wvCache(d,g.lx?'c':'z',p,k,H),B=Math.round(t0/k),i0=Math.floor(B/WT),i1=Math.floor((B+W)/WT);let todo=1;
+   for(let i=i0;i<=i1;i++){const tl=wvTile(C,i,p,k,H);if(tl)g.drawImage(tl,i*WT-B,0)}
+   /* prepare at most one upcoming tile per frame (ahead in the play direction) so no frame has to build many at once */
+   for(let j=1;j<=2&&todo;j++)for(const i of [i1+j,i0-j])if(!C.t.has(i)&&todo){wvTile(C,i,p,k,H);todo=0}
+   for(const i of C.t.keys())if(i<i0-4||i>i1+4){const c=C.t.get(i);if(c)C.pool.push(c);C.t.delete(i)}}
   if(d.bpm){const bl=60/d.bpm;let n=Math.ceil((t0-d.grid)/bl);for(;;n++){const bt=d.grid+n*bl;if(bt>t0+Vs)break;const x=(bt-t0)/k,dn=((n%4)+4)%4===0;
     g.fillStyle=dn?'rgba(255,60,60,.95)':'rgba(255,255,255,.5)';g.fillRect(x,0,dn?2*r:r,6*r);g.fillRect(x,H-6*r,dn?2*r:r,6*r);if(dn){g.fillStyle='rgba(255,255,255,.18)';g.fillRect(x,0,r,H)}}}
   d.hot.forEach((h,i)=>{if(h==null)return;const x=(h-t0)/k;if(x<-10||x>W+10)return;g.fillStyle=HC[i];g.beginPath();g.moveTo(x,0);g.lineTo(x+9*r,0);g.lineTo(x,10*r);g.fill();g.fillRect(x,0,1.5*r,H);
@@ -1913,7 +1931,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16c';const ERRLOG=[];
+const APPV='2026-12-16d';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
@@ -2238,7 +2256,7 @@ setInterval(()=>{decks.forEach(d=>{const L=d.loop;if(!d.buf||!L.on||d.bl||d.S.on
 function frame(now){fno++;if(FT){const dt=now-FT;FST.push(dt);if(FST.length>600)FST.shift()}FT=now;
   decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.ld)drawZoom(d)});drawWave();
   if(ctx){const ls=[lvl(decks[0].an),lvl(decks[1].an),lvl(M.anL),lvl(M.anR)];
-    ls.forEach((v,i)=>{vuS[i]=Math.max(v,vuS[i]-.025);vuEls[i].style.height=((1-vuS[i])*100).toFixed(1)+'%'});mvu.style.width=((1-Math.max(vuS[2],vuS[3]))*100).toFixed(1)+'%';
+    ls.forEach((v,i)=>{vuS[i]=Math.max(v,vuS[i]-.025);SS(vuEls[i],'height',((1-vuS[i])*100).toFixed(0)+'%')});SS(mvu,'width',((1-Math.max(vuS[2],vuS[3]))*100).toFixed(0)+'%');
     if(BF.E&&fno%12===0&&Math.abs(BF.bpm()-(BF.lastBpm||0))>.05)BF.apply()}
   if(rec)$('#bRec').textContent='■ '+fmt2((performance.now()-rec.t0)/1000)+' · '+(rec.bytes()/1048576).toFixed(0)+' MB';
   requestAnimationFrame(frame)}
