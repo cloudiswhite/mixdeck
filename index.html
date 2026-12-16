@@ -976,6 +976,17 @@ function beatTrack(low,mid,high,SR){
   let ph=Math.atan2(cy,cx)/(2*Math.PI);ph=(ph%1+1)%1;
   const LAT=.002; // the two 200 Hz low-pass stages delay the kick by about 2 ms
   let t0=ph*P/FR-LAT;const bl=60/bpm;t0=((t0%bl)+bl)%bl;
+  /* snap the grid onto the kick attack itself: the onset curve above is coarse (2.5 ms frames, flux peaks), so measure on a
+     1 ms low-band envelope where each strong kick starts rising (30% of its rise) and shift the grid by the median offset */
+  {const n=low.length,W=Math.max(2,Math.round(SR*.008)),pk=new Float32Array(n),q=new Int32Array(n);let h=0,t=0;
+   /* causal peak envelope (max |x| over the last 8 ms, monotonic deque): rises on the first cycle of a kick, unlike a short RMS
+      which wobbles with the waveform of low notes */
+   for(let i=0;i<n;i++){const v=Math.abs(low[i]);while(t>h&&Math.abs(low[q[t-1]])<=v)t--;q[t++]=i;if(q[h]<=i-W)h++;pk[i]=Math.abs(low[q[h]])}
+   const g=Math.max(1,Math.round(SR*.002)),ms=SR/1000,D=[];
+   for(let tb=t0;tb<n/SR-.1;tb+=bl){const c=tb*SR,i0=Math.floor(c-14*ms),i1=Math.floor(c+20*ms);if(i0<0||i1+g>=n)continue;
+     let bj=-1,bv=0,lo=1e9,hi=0;for(let j=i0;j<i1;j++){const d=pk[j+g]-pk[j];if(d>bv){bv=d;bj=j}if(pk[j]<lo)lo=pk[j];if(pk[j]>hi)hi=pk[j]}
+     if(bj<0||!(bv>.25*hi&&hi>1e-4))continue;D.push((bj+ms)/SR-.0025-tb)}
+   if(D.length>=8){D.sort((x,y)=>x-y);const md=D[D.length>>1];if(Math.abs(md)<.02)t0=(((t0+md)%bl)+bl)%bl}}
   // downbeat: first beat where the track's energy really starts is taken as beat 1
   const strength=t=>{const c=Math.round(t*FR);let m=0;for(let k=c-3;k<=c+3;k++)if(k>=0&&k<ne&&fl[k]+fm[k]>m)m=fl[k]+fm[k];return m};
   const nBeats=Math.floor((ne/FR-t0)/bl),Lb=[],Mb=[];for(let n=0;n<nBeats;n++){const c=Math.round((t0+n*bl)*FR);let l=0,m=0;for(let k=c-4;k<=c+6;k++)if(k>=0&&k<ne){if(fl[k]>l)l=fl[k];if(fm[k]>m)m=fm[k]}Lb.push(l);Mb.push(m)}
@@ -1008,7 +1019,7 @@ function anaCore(low,mid,high,mono,SR){
         for(let k=0;k<12;k++){const a=chroma[(k+t)%12]-ma,b=prof[k]-mb;n+=a*b;da+=a*a;dbb+=b*b}return n/Math.sqrt(da*dbb+1e-12)};
       let bv=-2;for(let t=0;t<12;t++){const a=corr(PMAJ,t),b=corr(PMIN,t);if(a>bv){bv=a;key={name:NOTE[t],cam:CAM_MAJ[t]+'B'}}if(b>bv){bv=b;key={name:NOTE[t]+'m',cam:CAM_MIN[t]+'A'}}}}
   }catch(e){}
-  return{v:3,bands,PR,bpm,grid,key};
+  return{v:4,bands,PR,bpm,grid,key};
 }
 let AW=null;const awJobs=new Map();let awId=0;
 /* ---------- STEM separation (DSP): HPSS (17-frame / 17-bin medians) + mid/side centre, sharpened masks in 128 bands ---------- */
@@ -1487,6 +1498,9 @@ vpos(){const now=FT||performance.now(),p=this.pos(),v=this._vp;
   let t=v.t+rate*dt;const err=p-t,scr=S.on&&S.mode!=='play';
   if(Math.abs(err)>(scr?.25:.15))t=p;else t+=err*(scr?.45:.06);
   v.t=t;v.n=now;return t}
+/* engine-side position (what the audio thread is rendering now). Relative jumps (beat jump, sync phase fix) must start from here:
+   pos() is what is heard, which trails the engine by the output latency, so jumping from it would land late by that much */
+epos(){const S=this.S;if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));return this.pos()}
 pos(){const S=this.S;if(S.on&&S.cr===S.rt&&S.ct>0){const h=heardT();if(h!=null)return Math.max(0,S.p+S.v*clamp(h-S.ct,-.5,.25))}
   if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
   if(ct!==this._ct){this._ct=ct;this._ts=now}
@@ -1510,7 +1524,7 @@ reanchorBL(){if(!this.bl)return;const b=this.bl,p=this.blPos();b.p0=p;b.t0=ctx.c
 syncLoopEngine(){if(!ctx||!this.buf||!this.elG)return;const want=this.loop.on&&this.playing&&!this.S.on&&!this.ks&&(!this.keylock||Math.abs(this.pitch)<1e-6);
   if(want&&!this.bl)this.startBL();else if(!want&&this.bl)this.stopBL()}
 /* slip */
-slipBegin(){if(this.slipOn&&!this.slipA&&this.playing)this.slipA={p:this.pos(),t:performance.now()/1000,r:this.rate()}}
+slipBegin(){if(this.slipOn&&!this.slipA&&this.playing)this.slipA={p:this.epos(),t:performance.now()/1000,r:this.rate()}}
 ghost(){const a=this.slipA;return a?a.p+(performance.now()/1000-a.t)*a.r:null}
 slipEnd(){const g=this.ghost();this.slipA=null;return g}
 /* buffer engine: scratch / reverse / brake / spin / search */
@@ -1554,7 +1568,7 @@ syncTo(){const o=decks[1-this.i];if(!this.bpm||!o.bpm){toast('BPM kedua deck har
   let p=o.bpmEff()/this.bpm-1;if(Math.abs(p)>this.range)this.range=Math.abs(p)<=.16?.16:.5;
   if(Math.abs(p)>this.range){toast('Selisih tempo terlalu jauh untuk sync');return}
   this.setPitch(p/this.range);
-  if(o.playing&&this.playing){const d=this.phaseOff();if(d!=null&&Math.abs(d)>.01)this.seek(this.pos()+d*60/this.bpm,true)}}
+  if(o.playing&&this.playing){const d=this.phaseOff();if(d!=null&&Math.abs(d)>.01)this.seek(this.epos()+d*60/this.bpm,true)}}
 phaseOff(){const o=decks[1-this.i];if(!this.bpm||!o.bpm||!o.ld)return null;const ob=60/o.bpm,tb=60/this.bpm;let a=((o.pos()-o.grid)/ob)%1,b=((this.pos()-this.grid)/tb)%1;
   if(a<0)a+=1;if(b<0)b+=1;let d=a-b;if(d>.5)d-=1;if(d<-.5)d+=1;return d}
 trackKey(){return this.track?tkey(this.track):''}
@@ -1644,7 +1658,7 @@ async loadBg(tr,tok){
     this.buf=buf;tr.dur=buf.duration;tr.sr=buf.sampleRate;
     if(this.playing&&!this.S.on&&this.engG){this.engStart('play',this.curRate(),this.curRate(),.002)}else setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
     const info=()=>[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
-    if(tr.ana&&(tr.ana.v||1)<3)tr.ana=null; // old beat detector or low-resolution waveform: redo it now that the audio is decoded
+    if(tr.ana&&(tr.ana.v||1)<4)tr.ana=null; // old beat detector or low-resolution waveform: redo it now that the audio is decoded
     if(!tr.ana){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
       const ana=await ensureAna(tr,buf);if(tok!==this.tok)return;
       if(ana){const sv=this._sv;this.peaks=ana;this.key=ana.key;
@@ -1695,7 +1709,7 @@ padDown(i){ensure();const b=this.padEls[i];b.classList.add('hit');
 padUp(i){const b=this.padEls[i];setTimeout(()=>b.classList.remove('hit'),60);
   if(this.padSlip===i){this.padSlip=-1;const g=this.slipEnd();if(g!=null&&this.playing)this.seek(g)}
   if(this.padPrev===i){this.padPrev=-1;if(!this.playing){this.el.pause();this.seek(this.hot[i])}}}
-jump(beats){if(!this.ld)return;if(!this.bpm)return toast('BPM belum ada');const d=beats*60/this.bpm;if(this.loop.on){this.loop.s+=d;this.loop.e+=d}this.seek(this.pos()+d,true)}
+jump(beats){if(!this.ld)return;if(!this.bpm)return toast('BPM belum ada');const d=beats*60/this.bpm;if(this.loop.on){this.loop.s+=d;this.loop.e+=d}this.seek(this.epos()+d,true)}
 reloop(){const L=this.loop;if(!(L.e>L.s))return toast('Belum ada loop');if(!L.on)this.setLoop(L.s,L.e,L.auto);this.seek(L.s,true)}
 setLoop(s,e,auto){this.loop={on:true,s,e,auto,inSet:true};this.slipBegin();if(this.bl){this.stopBL(true);}this.syncLoopEngine();this.uiLoop()}
 exitLoop(){if(!this.loop.on)return;this.loop.on=false;this.syncLoopEngine();const g=this.slipEnd();if(g!=null)this.seek(g);this.uiLoop()}
@@ -1983,7 +1997,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16k';const ERRLOG=[];
+const APPV='2026-12-16l';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
