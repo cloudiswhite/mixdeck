@@ -239,7 +239,7 @@ body.ph.ls #rig{height:calc(100dvh - var(--hh,44px));grid-template-columns:minma
 body.ph .cdj,body.ph #mixer,body.ph #bfx{padding:6px;gap:5px;border-radius:12px;min-height:0;overflow:hidden}
 body.ph .scr{padding:4px;gap:3px;border-width:1px}
 body.ph .s1{gap:6px}body.ph .dn{font-size:13px;padding:0 5px}body.ph .tt{font-size:14px;line-height:1.2}body.ph .ta{font-size:12px;line-height:1.2}body.ph .key{font-size:14px}
-body.ph .zw{height:clamp(30px,11vh,64px)}
+body.ph .zw{height:clamp(30px,11dvh,64px)}
 body.ph .ov{height:14px}body.ph .phase{height:5px}
 body.ph .s3{gap:3px}body.ph .tm{padding:0 4px;display:flex;align-items:baseline;gap:4px;overflow:hidden}body.ph .tm small{font-size:12px;line-height:1;flex:none}body.ph .tm b{font-size:16px;line-height:1.1}body.ph .tm .bpm{font-size:18px}
 body.ph .s4{display:none}
@@ -277,11 +277,11 @@ body.ph[data-v=pad] .pm button{min-height:28px;font-size:13px}
 body.ph [data-s]{font-size:0!important}body.ph [data-s]::before{content:attr(data-s);font-size:13px}
 body.ph[data-v=pad] .cdj [data-s]::before{font-size:13px}
 body.ph[data-v=pad] .pads{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
-body.ph[data-v=pad] .pad{height:clamp(28px,12.5vh,64px);font-size:13px;letter-spacing:-.2px;padding:0 1px;text-overflow:clip}
-body.ph.ls[data-v=pad] .zw{height:clamp(22px,7vh,64px)}
+body.ph[data-v=pad] .pad{height:clamp(28px,12.5dvh,64px);font-size:13px;letter-spacing:-.2px;padding:0 1px;text-overflow:clip}
+body.ph.ls[data-v=pad] .zw{height:clamp(22px,7dvh,64px)}
 @media(max-height:420px){body.ph.ls[data-v=pad] .ta{display:none}body.ph.ls[data-v=pad] .pm button{min-height:24px}}
 body.ph.pt[data-v=pad] .pads{grid-template-columns:repeat(4,minmax(0,1fr))}
-body.ph[data-v=pad] .cdj .sm,body.ph[data-v=pad] .lbv,body.ph[data-v=pad] .rb{min-height:0;height:clamp(25px,9vh,46px);font-size:13px;padding:0 1px;overflow:hidden}
+body.ph[data-v=pad] .cdj .sm,body.ph[data-v=pad] .lbv,body.ph[data-v=pad] .rb{min-height:0;height:clamp(25px,9dvh,46px);font-size:13px;padding:0 1px;overflow:hidden}
 body.ph[data-v=pad] .rb{width:auto;aspect-ratio:auto;border-radius:7px;border-width:2px}
 body.ph[data-v=pad] .rb svg{width:18px;height:14px}
 /* mini mixer beside the decks: channel faders, CUE, master, crossfader */
@@ -312,11 +312,11 @@ body.ph[data-v=mix] #mixer{display:grid;grid-template-columns:minmax(0,1fr) minm
 body.ph[data-v=mix] .mtitle{display:none}
 body.ph[data-v=mix] .strips{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px}
 body.ph[data-v=mix] .strip{display:grid;grid-template-columns:repeat(3,auto) auto;justify-content:center;align-items:center;gap:2px 6px}
-body.ph[data-v=mix] .strip .fcol{grid-column:4;grid-row:1/3;height:clamp(90px,27vh,140px)}
+body.ph[data-v=mix] .strip .fcol{grid-column:4;grid-row:1/3;height:clamp(90px,27dvh,140px)}
 body.ph[data-v=mix] .strip[data-d=B] .fcol{grid-column:1}body.ph[data-v=mix] .strip[data-d=B]{grid-template-columns:auto repeat(3,auto)}
 body.ph[data-v=mix] .chf{height:100%}
 body.ph[data-v=mix] .strip .sm{width:50px;margin:0}
-body.ph[data-v=mix] .mvus{height:clamp(80px,26vh,130px)}
+body.ph[data-v=mix] .mvus{height:clamp(80px,26dvh,130px)}
 body.ph[data-v=mix] .cfx{grid-column:1;grid-row:2/5}
 body.ph[data-v=mix] .mrow{grid-column:2;grid-row:2}
 body.ph[data-v=mix] .xfw{grid-column:2;grid-row:3}
@@ -330,8 +330,8 @@ body.ph[data-v=mix] .strip{gap:0 4px}
 body.ph[data-v=mix] .strip .knob{width:46px}body.ph[data-v=mix] .strip .knob svg{width:32px;height:32px}
 body.ph[data-v=mix] #mixer .knob span{font-size:11px;line-height:1}
 body.ph[data-v=mix] .strip .sm{width:44px;min-height:30px;font-size:13px}
-body.ph[data-v=mix] .strip .fcol{height:clamp(80px,34vh,170px)}body.ph[data-v=mix] .strip .fader.v i{left:-5px;right:-5px}body.ph[data-v=mix] .strips{justify-content:center}
-body.ph[data-v=mix] .mvus{height:clamp(56px,22vh,120px)}
+body.ph[data-v=mix] .strip .fcol{height:clamp(80px,34dvh,170px)}body.ph[data-v=mix] .strip .fader.v i{left:-5px;right:-5px}body.ph[data-v=mix] .strips{justify-content:center}
+body.ph[data-v=mix] .mvus{height:clamp(56px,22dvh,120px)}
 body.ph[data-v=mix] .mcen{gap:2px;padding-top:0}
 body.ph[data-v=mix] .mcen .knob svg{width:28px;height:28px}
 body.ph[data-v=mix] .cfx{padding:5px 6px;gap:4px;align-self:start}
@@ -360,8 +360,8 @@ body.ph[data-v=fx] .bfl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr
 body.ph[data-v=fx] .bfc{flex-wrap:nowrap}body.ph[data-v=fx] #bfX>span,body.ph[data-v=fx] .bfc .seg:first-child span{display:none}
 body.ph[data-v=fx] .bfc .seg button{padding:0 8px}
 body.ph[data-v=fx] #bfx{align-content:space-between}
-body.ph[data-v=fx] .bfl button{min-height:clamp(32px,10vh,46px)}
-body.ph[data-v=fx] .bfc .seg button,body.ph[data-v=fx] .bfc .seg span{min-height:clamp(36px,12vh,54px)}body.ph[data-v=fx] .onb{height:clamp(38px,12vh,54px)}
+body.ph[data-v=fx] .bfl button{min-height:clamp(32px,10dvh,46px)}
+body.ph[data-v=fx] .bfc .seg button,body.ph[data-v=fx] .bfc .seg span{min-height:clamp(36px,12dvh,54px)}body.ph[data-v=fx] .onb{height:clamp(38px,12dvh,54px)}
 
 /* portrait phone: stacked, page scrolls */
 body.ph.pt #rig{grid-template-columns:minmax(0,1fr);gap:6px;padding:6px}
@@ -414,19 +414,46 @@ body.remote{overflow:hidden}
 .rxf .fader{flex:1;height:34px}
 .rport{display:none;text-align:center;color:var(--dim);font-size:13px}
 @media(orientation:portrait){.rbody{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto minmax(0,1fr)}.rmx{grid-template-rows:auto auto}.rsts{grid-template-columns:auto 1fr auto 1fr;align-items:center}.rst{display:contents}#rmt .rst .chf{height:90px}#rmt{grid-template-rows:auto minmax(0,1fr) auto}.rport{display:block}}
-#wv{grid-column:1/-1;position:relative;background:var(--well);border:2px solid #000;border-radius:10px;box-shadow:0 0 0 1px #30343c;overflow:hidden;height:clamp(120px,22vh,220px)}
+#wv{grid-column:1/-1;position:relative;background:var(--well);border:2px solid #000;border-radius:10px;box-shadow:0 0 0 1px #30343c;overflow:hidden;height:clamp(120px,22dvh,220px)}
 #wvc{display:block;width:100%;height:100%;touch-action:none}
 .wvz{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:4px}
 .wvz button{width:34px;height:30px;border-radius:7px;border:1px solid #3a3d44;background:#1d2025cc;font:700 17px 'Barlow Condensed';color:var(--ink)}
 .cdj .zw{display:none}
 body.ph.ls #rig{grid-template-rows:auto minmax(0,1fr)}
-body.ph #wv{height:clamp(58px,20vh,96px);border-width:1px;border-radius:8px}
+body.ph #wv{height:clamp(58px,20dvh,96px);border-width:1px;border-radius:8px}
 body.ph .wvz{flex-direction:row;top:auto;bottom:3px;transform:none}body.ph .wvz button{width:30px;height:24px;font-size:15px}
 /* mixer & fx views keep a slim waveform on top so the song flow stays visible */
 
 body.ph.ls[data-v=mix] #rig,body.ph.ls[data-v=fx] #rig{grid-template-rows:auto minmax(0,1fr)}
 body.ph.ls[data-v=fx] #bfx,body.ph.ls[data-v=fx] #mixer{grid-row:2}
 body.ph.ls[data-v=mix] #mixer{grid-row:2}
+/* short landscape phones (e.g. iPhone Safari with its toolbar visible): squeeze so nothing is cut off */
+@media (max-height:400px){
+body.ph.ls header{padding:3px 6px}
+body.ph.ls .vsw button,body.ph.ls .tb{min-height:30px;padding:0 8px;font-size:13px}
+body.ph.ls .logo{font-size:15px}
+body.ph.ls #rig{gap:4px;padding-top:4px;padding-bottom:calc(4px + env(safe-area-inset-bottom))}
+body.ph.ls #wv{height:clamp(40px,13dvh,96px)}
+body.ph.ls .wvz{bottom:auto;top:50%;transform:translateY(-50%)}body.ph.ls .wvz button{height:20px;width:26px}
+body.ph.ls .cdj,body.ph.ls #mixer,body.ph.ls #bfx{padding:4px;gap:3px}
+body.ph.ls .ta{display:none}
+body.ph.ls[data-v=deck] .rc{gap:3px}
+body.ph.ls[data-v=deck] .rc .sm{min-height:26px}
+body.ph.ls[data-v=deck] .rc .sync{min-height:28px!important}
+body.ph.ls[data-v=deck] .rc .fader{min-height:40px}
+body.ph.ls[data-v=deck] .vin{min-height:28px}
+body.ph.ls[data-v=pad] .pm button{min-height:22px}
+body.ph.ls[data-v=pad] .pad{height:clamp(24px,10dvh,64px)}
+body.ph.ls[data-v=pad] .cdj .sm,body.ph.ls[data-v=pad] .lbv,body.ph.ls[data-v=pad] .rb{height:clamp(22px,8dvh,46px)}
+body.ph.ls[data-v=pad] .cdj{gap:3px}
+body.ph.ls[data-v=mix] #mixer{gap:4px;padding:4px 6px}
+body.ph.ls[data-v=mix] .strip .fcol{height:clamp(70px,26dvh,170px)}
+body.ph.ls[data-v=mix] .strip .knob svg{width:28px;height:28px}
+body.ph.ls[data-v=mix] .strip .sm{min-height:26px}
+body.ph.ls[data-v=mix] #cfxRow button{min-height:28px}
+body.ph.ls[data-v=mix] .mrow2 .tb,body.ph.ls[data-v=mix] .mrow2 button{min-height:26px}
+body.ph.ls[data-v=mix] .xfw .fader{height:24px}
+}
 </style>
 <main id="rig">
   <section id="wv" aria-label="Waveform deck 1 dan 2"><canvas id="wvc"></canvas><div class="wvz"><button id="zIn" aria-label="Perbesar waveform">+</button><button id="zOut" aria-label="Perkecil waveform">−</button></div></section>
@@ -1955,7 +1982,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16i';const ERRLOG=[];
+const APPV='2026-12-16j';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
