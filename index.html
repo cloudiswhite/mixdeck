@@ -80,9 +80,10 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .s4 i.on{color:#000;background:#9fd7ff;border-color:transparent}
 .s4 i.fcd{color:#c9d4e2;margin-left:auto}.s4 i.fcd.on{background:#ff5a4a;color:#111}.s4 i.fcd:empty{display:none}
 .s4 i.lp.on{background:#ffd23f}.s4 i.sl.on{background:#c28bff}.s4 i.sy.on{background:var(--dc)}
-.pm{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}.pm button{white-space:nowrap;overflow:hidden}
+.pm{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.pm button{white-space:nowrap;overflow:hidden}
 .pm button{min-height:32px;border:0;border-bottom:2px solid #2c3036;background:transparent;color:var(--dim);font:600 14px 'Barlow Condensed'}
 .pm button.on{color:var(--ink);border-bottom-color:var(--dc)}
+.pm button.stx{color:#ff5ad1}
 .pads{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
 @media(max-width:1100px){.pads{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .pad{height:clamp(40px,7vh,54px);border-radius:7px;border:1px solid #2d3036;background:linear-gradient(#1d1f23,#141518);color:#6c727c;font:700 15px 'Barlow Condensed';touch-action:none;overflow:hidden;white-space:nowrap;box-shadow:inset 0 -3px 0 #0006}
@@ -897,6 +898,44 @@ function anaCore(low,mid,high,mono,SR){
   return{v:3,bands,PR,bpm,grid,key};
 }
 let AW=null;const awJobs=new Map();let awId=0;
+/* ---------- STEM separation (DSP): HPSS + mid/side, stored as per-band masks ---------- */
+function stemCore(L,R,sr){const N=2048,H=512,K=N/2+1,len=L.length,F=Math.max(1,Math.floor((len-N)/H)+1),nb=64,ed=new Float32Array(nb+1);
+  for(let b=1;b<=nb;b++)ed[b]=Math.max(30*Math.pow((sr/2)/30,b/nb),b*sr/N*1.5);
+  const bOf=new Uint8Array(K);for(let k=0;k<K;k++){const f=k*sr/N;let b=0;while(b<nb-1&&f>=ed[b+1])b++;bOf[k]=b}
+  let lg=0;while((1<<lg)<N)lg++;const rv=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);rv[i]=r}
+  const C=new Float32Array(N/2),S=new Float32Array(N/2);for(let i=0;i<N/2;i++){C[i]=Math.cos(2*Math.PI*i/N);S[i]=Math.sin(2*Math.PI*i/N)}
+  const fft=(re,im)=>{for(let i=0;i<N;i++){const j=rv[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+    for(let sz=2;sz<=N;sz<<=1){const h=sz>>1,st=N/sz;for(let i=0;i<N;i+=sz)for(let j=0,k=0;j<h;j++,k+=st){const a=i+j,b=a+h,c=C[k],s=-S[k],tr=re[b]*c-im[b]*s,ti=re[b]*s+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}};
+  const w=new Float32Array(N);for(let i=0;i<N;i++)w[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+  const TM=9,hT=4,RM=new Float32Array(TM*K),RS=new Float32Array(TM*K),re=new Float32Array(N),im=new Float32Array(N),tmp=new Float32Array(9),hm=new Float32Array(K);
+  const out=new Uint8Array(F*nb*3),acc=new Float64Array(nb*4);
+  const med=(n)=>{for(let i=1;i<n;i++){const v=tmp[i];let j=i-1;while(j>=0&&tmp[j]>v){tmp[j+1]=tmp[j];j--}tmp[j+1]=v}return tmp[n>>1]};
+  const frame=(t)=>{const o=t*H,sl=(t%TM)*K;for(let i=0;i<N;i++){const a=o+i<len?L[o+i]:0,b=o+i<len?R[o+i]:0;re[i]=(a+b)*.5*w[i];im[i]=(a-b)*.5*w[i]}fft(re,im);
+    for(let k=0;k<K;k++){const j=(N-k)%N,zr=re[k],zi=im[k],nr=re[j],ni=im[j],mr=(zr+nr)*.5,mi=(zi-ni)*.5,sr2=(zi+ni)*.5,si=(nr-zr)*.5;RM[sl+k]=Math.sqrt(mr*mr+mi*mi);RS[sl+k]=Math.sqrt(sr2*sr2+si*si)}};
+  for(let t=0;t<F+hT;t++){if(t<F)frame(t);const c=t-hT;if(c<0)continue;const a0=Math.max(0,c-hT),a1=Math.min(F-1,c+hT),cs=(c%TM)*K;
+    for(let k=0;k<K;k++){let n=0;for(let q=a0;q<=a1;q++)tmp[n++]=RM[(q%TM)*K+k];hm[k]=med(n)}
+    acc.fill(0);
+    for(let k=0;k<K;k++){let n=0;for(let q=Math.max(0,k-4);q<=Math.min(K-1,k+4);q++)tmp[n++]=RM[cs+q];const P=med(n),Hh=hm[k],mm=RM[cs+k],ms=RS[cs+k];
+      const mp=P*P/(Hh*Hh+P*P+1e-12),mh=1-mp,f=k*sr/N;
+      const bw=f<110?1:f<190?(190-f)/80:0,cen=Math.max(0,1-2*ms/(mm+1e-9)),vw=f<100?0:f<190?(f-100)/90:f<7000?1:f<10000?(10000-f)/3000:0;
+      const bass=mh*bw,voc=mh*(1-bw)*vw*cen*cen,e=mm*mm+ms*ms,b4=bOf[k]*4;
+      acc[b4]+=e*voc;acc[b4+1]+=e*mp;acc[b4+2]+=e*bass;acc[b4+3]+=e}
+    for(let b=0;b<nb;b++){const e=acc[b*4+3]+1e-12,o=(c*nb+b)*3;out[o]=Math.round(255*acc[b*4]/e);out[o+1]=Math.round(255*acc[b*4+1]/e);out[o+2]=Math.round(255*acc[b*4+2]/e)}}
+  return{v:1,m:out,F,nb,fps:sr/H,t0:N/2/sr,ed}}
+let SW=null;const swJobs=new Map();
+function stemWorker(){if(SW!==null)return SW;
+  try{const u=URL.createObjectURL(new Blob([stemCore.toString()+'\nonmessage=e=>{const d=e.data,r=stemCore(d.l,d.r,d.sr);postMessage({id:d.id,r},[r.m.buffer])}'],{type:'application/javascript'}));
+    SW=new Worker(u);SW.onmessage=e=>{const j=swJobs.get(e.data.id);if(j){swJobs.delete(e.data.id);j(e.data.r)}};SW.onerror=()=>{const js=[...swJobs.values()];swJobs.clear();SW=false;js.forEach(j=>j(null))}}catch(e){SW=false}
+  return SW}
+async function stemAnalyze(buf){const SR=22050,oc=new OfflineAudioContext(2,Math.ceil(buf.duration*SR),SR),s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start();
+  const r=await oc.startRendering(),l=r.getChannelData(0).slice(),rr=(r.numberOfChannels>1?r.getChannelData(1):r.getChannelData(0)).slice();
+  const w=stemWorker();if(!w)return stemCore(l,rr,SR);
+  return new Promise(res=>{const id=++awId;swJobs.set(id,res);w.postMessage({id,l,r:rr,sr:SR},[l.buffer,rr.buffer])})}
+const stemCache=new Map();
+function getStems(tr,buf){const k='stem|'+tkey(tr);if(stemCache.has(k))return stemCache.get(k);
+  const P=(async()=>{let r=await IDB.get(k);if(r&&r.m)return r;r=await stemAnalyze(buf);if(r)IDB.set(k,r);return r})().catch(()=>null);
+  stemCache.set(k,P);P.then(r=>{if(!r)stemCache.delete(k)});return P}
+
 function anaWorker(){if(AW!==null)return AW;
   try{const u=URL.createObjectURL(new Blob([beatTrack.toString()+'\n'+anaCore.toString()+'\nonmessage=e=>{const d=e.data,r=anaCore(d.l,d.m,d.h,d.x,d.sr);postMessage({id:d.id,r},r.bands.map(b=>b.buffer))}'],{type:'application/javascript'}));
     AW=new Worker(u);AW.onmessage=e=>{const j=awJobs.get(e.data.id);if(j){awJobs.delete(e.data.id);j.res(e.data.r)}};
@@ -1075,7 +1114,7 @@ const deckHTML=(L,N)=>`
  <div class="s3"><div class="tm"><small>TIME</small><b class="el">0:00.0</b></div><div class="tm"><small>REMAIN</small><b class="rm">-0:00.0</b></div><div class="tm"><small>TEMPO <em class="rgt">±8</em></small><b class="pv">0.00%</b></div><div class="tm"><small>BPM</small><b class="bpm">--.-</b></div></div>
  <div class="s4"><i class="fmt on">MT</i><i class="fq on">Q</i><i class="sl fsl">SLIP</i><i class="lp flp">LOOP</i><i class="sy fsy">SYNC</i><i class="fvi">VINYL</i><i class="frv">REV</i><i class="fph"></i><i class="fcd" title="Hitung mundur (bar.ketukan) ke cue atau frasa berikutnya"></i></div>
 </div>
-<div class="pm"><button data-m="cue" class="on">HOT CUE</button><button data-m="loop">LOOP</button><button data-m="jump">JUMP</button><button data-m="smp">SAMPLER</button><button data-m="mem">MEMORY</button><button data-m="key">KEY</button></div>
+<div class="pm"><button data-m="cue" class="on">HOT CUE</button><button data-m="loop">LOOP</button><button data-m="jump">JUMP</button><button data-m="smp">SAMPLER</button><button data-m="mem">MEMORY</button><button data-m="key">KEY</button><button data-m="stem">STEM</button></div>
 <div class="pads"></div>
 <div class="bdy">
  <div class="lc">
@@ -1115,7 +1154,9 @@ const lbTxt=b=>b<1?'1/'+Math.round(1/b):String(Math.round(b*100)/100);
 function VCore(sr){this.sr=sr;this.a0=null;this.a1=null;this.bsr=sr;this.on=false;this.mode=null;this.p=0;this.v=0;this.tv=0;this.k=.01;
   this.hand=false;this.h0=0;this.hb=0;this.ht=0;this.hT=0;this.off=0;this.hv=0;this.age=1;this.w=2*Math.PI*24;this.kl=false;this.wsA=false;this.lo=false;this.ls=0;this.le=0;this.f0=0;this.f1=0;this.f2=0;this.f3=0;this.vg=0;this.ks=1}
 VCore.prototype.msg=function(m){switch(m.t){
-  case'buf':this.a0=m.a0;this.a1=m.a1||m.a0;this.bsr=m.sr;break;
+  case'buf':this.a0=m.a0;this.a1=m.a1||m.a0;this.bsr=m.sr;this.sm=null;break;
+  case'stm':this.sm=m.s;if(this.sN)this.stBands();break;
+  case'stl':this.sTg=m.lv.slice();break;
   case'start':this.on=true;this.mode=m.mode;this.p=m.p;this.v=m.v;this.tv=m.tv;this.k=m.k;this.hand=false;this.wsA=false;if(m.kl!=null)this.kl=m.kl;break;
   case'kl':this.kl=m.on;break;
   case'ks':this.ks=m.f||1;this.wsA=false;break;
@@ -1125,7 +1166,7 @@ VCore.prototype.msg=function(m){switch(m.t){
   case'hand':{const nb=this.h0+m.hd;this.off=this.ht-nb;this.hb=nb;this.hT=m.hv;this.age=0;break}
   case'loop':this.lo=m.on;this.ls=m.s;this.le=m.e;break;
   case'stop':this.on=false;this.mode=null;this.hand=false;break}};
-VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1;
+VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1,pS=this.p;
   if(!this.on||!a0){for(let k=0;k<n;k++){o0[k]=o1[k]=0}this.vg=0;return}
   const dt=1/this.sr,br=this.bsr,N=a0.length,w=this.w,w2=w*w,w2d=2*w*dt,hdec=Math.exp(-dt/.012),hs=1-Math.exp(-dt/.008),od=Math.exp(-dt/.012);
   let p=this.p,v=this.v,f0=this.f0,f1=this.f1,f2=this.f2,f3=this.f3,vg=this.vg;
@@ -1151,7 +1192,42 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1;
     /* tiny gain ramp near standstill removes DC clicks when the hand stops */
     const tg=av>.02?1:av/.02;vg+=(tg-vg)*.02;
     o0[k]=f1*vg;o1[k]=f3*vg}
-  this.p=p;this.v=v;this.f0=f0;this.f1=f1;this.f2=f2;this.f3=f3;this.vg=vg};
+  this.p=p;this.v=v;this.f0=f0;this.f1=f1;this.f2=f2;this.f3=f3;this.vg=vg;
+  if(this.sm||this.sMix>0)this.stRun(o0,o1,pS,p)};
+VCore.prototype.stInit=function(){const N=this.sr>60000?2048:1024,H=N/4;this.sN=N;this.sH=H;this.sw=new Float32Array(N);for(let i=0;i<N;i++)this.sw[i]=Math.sqrt(.5-.5*Math.cos(2*Math.PI*i/N));
+  this.sIL=new Float32Array(N);this.sIR=new Float32Array(N);this.sP=new Float32Array(N);this.sAL=new Float32Array(N);this.sAR=new Float32Array(N);this.sQL=new Float32Array(H);this.sQR=new Float32Array(H);
+  this.sre=new Float32Array(N);this.sim=new Float32Array(N);this.sc=0;this.sLv=[1,1,1,1];if(!this.sTg)this.sTg=[1,1,1,1];this.sMix=0;this.sWarm=0;
+  let lg=0;while((1<<lg)<N)lg++;this.sRev=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);this.sRev[i]=r}
+  this.sCos=new Float32Array(N/2);this.sSin=new Float32Array(N/2);for(let i=0;i<N/2;i++){this.sCos[i]=Math.cos(2*Math.PI*i/N);this.sSin[i]=Math.sin(2*Math.PI*i/N)}
+  this.sGb=new Float32Array(128);if(this.sm)this.stBands()};
+VCore.prototype.stBands=function(){const sm=this.sm,N=this.sN,K=N/2+1,nb=sm.nb,ed=sm.ed;this.sBi=new Uint8Array(K);this.sBf=new Float32Array(K);
+  for(let k=0;k<K;k++){const f=k*this.sr/N;let b=0;while(b<nb-1&&f>=ed[b+1])b++;const lo=ed[b],hi=b<nb-1?ed[b+1]:ed[nb];let fr=(f-lo)/(hi-lo+1e-9)-.5;
+    if(fr<0&&b>0){this.sBi[k]=b-1;this.sBf[k]=1+fr}else if(fr>=0&&b<nb-1){this.sBi[k]=b;this.sBf[k]=fr}else{this.sBi[k]=b;this.sBf[k]=0}}};
+VCore.prototype.fft=function(re,im,inv){const N=re.length,rv=this.sRev,C=this.sCos,S=this.sSin;
+  for(let i=0;i<N;i++){const j=rv[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+  for(let sz=2;sz<=N;sz<<=1){const h=sz>>1,st=N/sz;for(let i=0;i<N;i+=sz)for(let j=0,k=0;j<h;j++,k+=st){const a=i+j,b=a+h,c=C[k],s=inv?S[k]:-S[k],tr=re[b]*c-im[b]*s,ti=re[b]*s+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}};
+VCore.prototype.stFrame=function(){const N=this.sN,H=this.sH,K=N/2,w=this.sw,re=this.sre,im=this.sim,IL=this.sIL,IR=this.sIR,AL=this.sAL,AR=this.sAR,sm=this.sm,lv=this.sLv;
+  for(let i=0;i<N;i++){re[i]=IL[i]*w[i];im[i]=IR[i]*w[i]}
+  const one=Math.abs(lv[0]-1)+Math.abs(lv[1]-1)+Math.abs(lv[2]-1)+Math.abs(lv[3]-1)<1e-4;
+  if(!one&&sm){this.fft(re,im,false);const nb=sm.nb,m=sm.m,Gb=this.sGb,x=(this.sP[N>>1]-sm.t0)*sm.fps,j0=Math.max(0,Math.min(sm.F-1,Math.floor(x))),j1=Math.min(sm.F-1,j0+1),u=Math.max(0,Math.min(1,x-j0));
+    for(let b=0;b<nb;b++){const o0=(j0*nb+b)*3,o1=(j1*nb+b)*3,v=(m[o0]+(m[o1]-m[o0])*u)/255,d=(m[o0+1]+(m[o1+1]-m[o0+1])*u)/255,ba=(m[o0+2]+(m[o1+2]-m[o0+2])*u)/255;
+      Gb[b]=lv[0]*v+lv[1]*d+lv[2]*ba+lv[3]*Math.max(0,1-v-d-ba)}
+    const bi=this.sBi,bf=this.sBf;
+    for(let k=0;k<=K;k++){const b=bi[k],g=Gb[b]+(Gb[Math.min(nb-1,b+1)]-Gb[b])*bf[k];re[k]*=g;im[k]*=g;if(k>0&&k<K){re[N-k]*=g;im[N-k]*=g}}
+    this.fft(re,im,true);const sc=1/(2*N);for(let i=0;i<N;i++){AL[i]+=re[i]*w[i]*sc;AR[i]+=im[i]*w[i]*sc}}
+  else{for(let i=0;i<N;i++){AL[i]+=re[i]*w[i]*.5;AR[i]+=im[i]*w[i]*.5}}
+  for(let i=0;i<H;i++){this.sQL[i]=AL[i];this.sQR[i]=AR[i]}
+  AL.copyWithin(0,H);AR.copyWithin(0,H);AL.fill(0,N-H);AR.fill(0,N-H);IL.copyWithin(0,H);IR.copyWithin(0,H);this.sP.copyWithin(0,H)};
+VCore.prototype.stRun=function(o0,o1,p0,p1){if(!this.sN)this.stInit();const tg=this.sm?this.sTg:[1,1,1,1],lv=this.sLv,need=tg[0]!==1||tg[1]!==1||tg[2]!==1||tg[3]!==1;
+  const settled=Math.abs(lv[0]-1)+Math.abs(lv[1]-1)+Math.abs(lv[2]-1)+Math.abs(lv[3]-1)<1e-4;
+  if(!need&&settled&&this.sMix<=0){this.sWarm=0;return}
+  const N=this.sN,H=this.sH,n=o0.length,mt=need||!settled?1:0,ms=1/(H*2);
+  for(let k=0;k<n;k++){const i=N-H+this.sc;this.sIL[i]=o0[k];this.sIR[i]=o1[k];this.sP[i]=p0+(p1-p0)*k/n;
+    const y=this.sQL[this.sc],z=this.sQR[this.sc],mx=this.sMix;o0[k]+=(y-o0[k])*mx;o1[k]+=(z-o1[k])*mx;
+    if(this.sWarm>N/H+1){if(mt>mx)this.sMix=Math.min(1,mx+ms);else if(mt<mx)this.sMix=Math.max(0,mx-ms)}
+    if(++this.sc>=H){this.sc=0;this.stFrame();this.sWarm++;
+      if(this.sMix>=1||!need)for(let q=0;q<4;q++){lv[q]+=(tg[q]-lv[q])*.3;if(Math.abs(tg[q]-lv[q])<1e-3)lv[q]=tg[q]}}}};
+VCore.prototype.rp=function(){return this.p-(this.sMix>.5?this.sN*this.v/this.sr:0)};
 VCore.prototype.wsSetup=function(){const sr=this.sr,H=2*Math.round(400*sr/48000),N=2*H;this.wH=H;this.wN=N;this.wD=H>>1;
   this.win=new Float32Array(N);for(let k=0;k<N;k++)this.win[k]=.5-.5*Math.cos(2*Math.PI*k/N);
   this.ob0=new Float32Array(H);this.ob1=new Float32Array(H);this.fo0=new Float32Array(H);this.fo1=new Float32Array(H);this.fi=H;
@@ -1204,9 +1280,9 @@ run(iL,iR,oL,oR){const n=oL.length;
     for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a;if(this.cnt++%hold===0){this.hL=Math.round(a*q)/q;this.hR=Math.round(b*q)/q}oL[k]=this.hL;oR[k]=this.hR}}}}
 let VW=null;
 function vwLoad(){if(VW)return VW;
-  const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
+  const src=VCore.toString()+['msg','run','wsSetup','rd','wsInit','wsFrame','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
-  'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=3){this.n=0;this.port.postMessage([this.c.p,this.c.v,this.c.on?1:0])}return true}}registerProcessor("veng",P);'+
+  'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=3){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0])}return true}}registerProcessor("veng",P);'+
   '\n'+FxCore.toString()+'\nclass FP extends AudioWorkletProcessor{constructor(){super();this.c=new FxCore(sampleRate);this.port.onmessage=e=>this.c.msg(e.data)}'+
   'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);return true}}registerProcessor("bfxp",FP);';
   VW=new Promise((res,rej)=>{try{if(!ctx.audioWorklet)return rej();const u=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));ctx.audioWorklet.addModule(u).then(res,rej)}catch(e){rej(e)}});
@@ -1247,7 +1323,7 @@ build(){
   vwLoad().then(()=>{this.eng=new AudioWorkletNode(c,'veng',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
     this.eng.port.onmessage=e=>{const m=e.data,S=this.S;S.p=m[0];S.v=m[1];S.rt=performance.now()};this.eng.connect(this.engG);this.engMode='worklet';this.engUp()})
   .catch(()=>{const core=this.core=new VCore(c.sampleRate),sp=this.eng=c.createScriptProcessor(512,0,2);
-    sp.onaudioprocess=e=>{core.run(e.outputBuffer.getChannelData(0),e.outputBuffer.getChannelData(1));const S=this.S;S.p=core.p;S.v=core.v;S.rt=performance.now()};
+    sp.onaudioprocess=e=>{core.run(e.outputBuffer.getChannelData(0),e.outputBuffer.getChannelData(1));const S=this.S;S.p=core.rp();S.v=core.v;S.rt=performance.now()};
     sp.connect(this.engG);this.engMode='script';this.engUp()});
   this.applyMx();
 }
@@ -1426,6 +1502,7 @@ uiGrid(){const e=this.root.querySelector('.ge-bpm');if(e)e.textContent=this.bpm?
 async load(tr){
   if(this.playing)return toast('Deck '+this.N+' sedang diputar. Pause dulu sebelum memuat lagu baru.');
   ensure();const tok=++this.tok;closeLayers();this.engStop(false);this.stopBL(true);
+  this.stem=[1,1,1,1];this.stemSt=null;this.ep({t:'stl',lv:this.stem});this.stemUI();
   this.$.tt.textContent=tr.name;this.$.ta.textContent='Memuat…';
   try{
     if(tr.demo&&!tr.url){this.$.ta.textContent='Menyiapkan lagu demo…';tr.buf=await makeDemo(tr.demo);tr.url=URL.createObjectURL(wav24(tr.buf))}
@@ -1475,8 +1552,16 @@ renderPads(){this.padEls.forEach((b,i)=>{let txt='',set=false,pc='#555';
     else if(this.pm==='jump'){txt=(JMP[i]>0?'+':'−')+Math.abs(JMP[i]);pc='#9fd7ff'}
     else if(this.pm==='mem'){txt=['MEMORY','◀ CALL','CALL ▶','HAPUS','RELOOP','EXIT','AUTO CUE','CUE ⇤'][i];pc='#ff5a4a';set=i===4?this.loop.e>this.loop.s:i===5?this.loop.on:i===6?!!cfg.autoCue:i<3?true:i===3?this.mem.length>0:true;if(i===0)txt='MEMORY ('+this.mem.length+')'}
     else if(this.pm==='key'){txt=['−3','−2','−1','RESET','+1','+2','+3','KEY SYNC'][i];pc='#c28bff';set=i===3?this.ks===0:i===7?false:[-3,-2,-1,0,1,2,3][i]===this.ks;if(i===7)set=true}
+    else if(this.pm==='stem'){const st=this.stem||[1,1,1,1],on=x=>st[x]>0;txt=['VOCAL','DRUMS','BASS','INST','SOLO V','NO VOC','SOLO D','RESET'][i];pc=['#ff5ad1','#ffd23f','#2f7bff','#2fd56e','#ff5ad1','#2fd56e','#ffd23f','#c9ccd3'][i];
+      set=i<4?on(i):i===4?on(0)&&!on(1)&&!on(2)&&!on(3):i===5?!on(0)&&on(1)&&on(2)&&on(3):i===6?!on(0)&&on(1)&&!on(2)&&!on(3):st.every(x=>x>0);if(this.stemSt==='busy'&&i<7)txt=i===0?'MENYIAPKAN…':txt}
     else{txt=SMP[i].name;set=true;pc='#c9ccd3'}
     b.textContent=txt;b.classList.toggle('set',set);b.style.setProperty('--pc',pc);b.classList.toggle('del',this.shift&&(this.pm==='cue'&&this.hot[i]!=null||this.pm==='smp'))})}
+setStem(st){this.stem=st;this.renderPads();this.stemUI();if(st.every(x=>x>0)){this.ep({t:'stl',lv:st});return}
+  if(this.stemSt==='ready'){this.ep({t:'stl',lv:st});return}
+  if(!this.dec())return;if(this.stemSt==='busy')return;const tr=this.track,tok=this.tok;this.stemSt='busy';this.renderPads();toast('Deck '+this.N+': menyiapkan STEM (sekali per lagu)…');
+  getStems(tr,this.buf).then(r=>{if(tok!==this.tok)return;if(!r){this.stemSt=null;this.renderPads();return toast('STEM gagal disiapkan')}
+    this.ep({t:'stm',s:{m:r.m,F:r.F,nb:r.nb,fps:r.fps,t0:r.t0,ed:r.ed}});this.stemSt='ready';this.ep({t:'stl',lv:this.stem});this.renderPads();this.stemUI();toast('Deck '+this.N+': STEM siap')})}
+stemUI(){const el=this.root.querySelector('.pm [data-m=stem]');if(el)el.classList.toggle('stx',(this.stem||[]).some(x=>!(x>0)))}
 padDown(i){ensure();const b=this.padEls[i];b.classList.add('hit');
   if(this.pm==='smp'){if(this.shift){smpTarget=i;$('#fsmp').click();return}playSample(i);return}
   if(!this.ld)return toast('Muat lagu dulu ke deck '+this.N);
@@ -1489,6 +1574,7 @@ padDown(i){ensure();const b=this.padEls[i];b.classList.add('hit');
   }else if(this.pm==='loop')this.autoLoop(LOOPB[i]);
   else if(this.pm==='mem'){[()=>this.memAdd(),()=>this.memCall(-1),()=>this.memCall(1),()=>this.memDel(),()=>this.reloop(),()=>this.exitLoop(),()=>{cfg.autoCue=!cfg.autoCue;LS.set('cfg',cfg);toast('Auto cue '+(cfg.autoCue?'aktif':'mati'));this.renderPads()},()=>{this.cue=this.autoCueT(this.peaks);this.seek(this.cue);this.drawMarks();this.saveMeta()}][i]()}
   else if(this.pm==='key'){if(i===7)this.keySync();else this.setKs(i===3?0:[-3,-2,-1,0,1,2,3][i]+(i===3?0:0))}
+  else if(this.pm==='stem'){const st=(this.stem||[1,1,1,1]).slice();if(i<4)st[i]=st[i]>0?0:1;else st.splice(0,4,...[[1,0,0,0],[0,1,1,1],[0,1,0,0],[1,1,1,1]][i-4]);this.setStem(st)}
   else if(this.pm==='jump')this.jump(JMP[i])}
 padUp(i){const b=this.padEls[i];setTimeout(()=>b.classList.remove('hit'),60);
   if(this.padSlip===i){this.padSlip=-1;const g=this.slipEnd();if(g!=null&&this.playing)this.seek(g)}
