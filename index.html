@@ -1258,12 +1258,15 @@ function bfxUIOnly(){$('#bfName').textContent=BFL.find(x=>x[0]===BS.fx)[1].toUpp
 /* shared jog gesture: finger angle -> platter travel (hd, s), hand speed (hv) and ring speed (om) */
 /* outer 22% of the platter (and the rim around it) = pitch-bend ring for catching the beat, like the side of a CDJ jog */
 const JOG_RING=.78;
+/* 'pointerrawupdate' (Chrome, Edge, Android) delivers each touch/mouse sample as soon as it arrives instead of once per frame:
+   up to a frame (8-16 ms) less jog latency. Safari falls back to pointermove. */
+const RAWMOVE='onpointerrawupdate' in window&&window.isSecureContext?'pointerrawupdate':'pointermove';
 function attachJog(jog,h){let j=null;
   jog.addEventListener('pointerdown',e=>{e.preventDefault();if(j)return;
     const b=jog.querySelector('.jt').getBoundingClientRect(),cx=b.left+b.width/2,cy=b.top+b.height/2,rr=Math.hypot(e.clientX-cx,e.clientY-cy)/(b.width/2);
     if(!h.down(rr>JOG_RING))return;try{jog.setPointerCapture(e.pointerId)}catch(_){}
     j={id:e.pointerId,cx,cy,a:Math.atan2(e.clientY-cy,e.clientX-cx),acc:0,lhd:0,t:e.timeStamp,hv:0,om:0}});
-  jog.addEventListener('pointermove',e=>{if(!j||e.pointerId!==j.id)return;
+  jog.addEventListener(RAWMOVE,e=>{if(!j||e.pointerId!==j.id)return;
     const evs=e.getCoalescedEvents&&e.getCoalescedEvents().length?e.getCoalescedEvents():[e];
     for(const ev of evs){const a=Math.atan2(ev.clientY-j.cy,ev.clientX-j.cx);let da=a-j.a;if(da>Math.PI)da-=2*Math.PI;if(da<-Math.PI)da+=2*Math.PI;j.a=a;j.acc+=da;
       const dt=Math.max(.002,(ev.timeStamp-j.t)/1000);j.t=ev.timeStamp;
@@ -1320,7 +1323,7 @@ const LOOPB=[.25,.5,1,2,4,8,16,32],LOOPL=['1/4','1/2','1','2','4','8','16','32']
 const lbTxt=b=>b<1?'1/'+Math.round(1/b):String(Math.round(b*100)/100);
 /* ---------- vinyl engine (CDJ-style platter physics, runs in AudioWorklet) ---------- */
 function VCore(sr){this.sr=sr;this.a0=null;this.a1=null;this.bsr=sr;this.on=false;this.mode=null;this.p=0;this.v=0;this.tv=0;this.k=.01;
-  this.hand=false;this.h0=0;this.hb=0;this.ht=0;this.hT=0;this.off=0;this.hv=0;this.age=1;this.w=2*Math.PI*24;this.kl=false;this.wsA=false;this.lo=false;this.ls=0;this.le=0;this.f0=0;this.f1=0;this.f2=0;this.f3=0;this.vg=0;this.ks=1}
+  this.hand=false;this.h0=0;this.hb=0;this.ht=0;this.hT=0;this.off=0;this.hv=0;this.age=1;this.w=2*Math.PI*40;this.kl=false;this.wsA=false;this.lo=false;this.ls=0;this.le=0;this.f0=0;this.f1=0;this.f2=0;this.f3=0;this.vg=0;this.ks=1}
 VCore.prototype.msg=function(m){switch(m.t){
   case'buf':this.a0=m.a0;this.a1=m.a1||m.a0;this.bsr=m.sr;this.sm=null;break;
   case'stm':this.sm=m.s;if(this.sN)this.stBands();break;
@@ -1576,7 +1579,9 @@ applyRate(){this.elRate(clamp(this.curRate(),.25,4));this.reanchorBL();if(this.r
   else if(this.S.on&&this.S.mode==='play'){if(this.engCanPlay())this.ep({t:'mot',tv:this.curRate()});else this.engStop(true,true)}}
 /* display clock: advances smoothly at the playing rate every frame and is pulled gently toward the
    audio position, so jittery position reports from the audio thread do not make the waveform stutter */
-vpos(){const now=FT||performance.now(),p=this.pos(),v=this._vp;
+/* platter position under the finger (scratch): shown at once on the jog and waveform instead of waiting for the audio */
+handPos(){const j=this.jg;return j&&j.scratch&&j.p0!=null?Math.max(0,j.p0+(j.hd||0)):null}
+vpos(){const now=FT||performance.now(),hp=this.handPos();if(hp!=null){this._vp={t:hp,n:now};return hp}const p=this.pos(),v=this._vp;
   if(!v||now-v.n>200){this._vp={t:p,n:now};return p}
   if(now<=v.n)return v.t;
   const S=this.S,dt=(now-v.n)/1000,rate=S.on?S.v:(this.playing&&!this.el.paused?this.el.playbackRate:0);
@@ -1863,10 +1868,10 @@ ui(){
 }
 jogDown(ring,force){if(!this.dec())return false;ensure();if(this.jg||this.busy()&&!['scr','rel','fling'].includes(this.S.mode))return false;
   /* ring while playing = pitch bend; while paused the whole platter searches (scratch mode) */
-  const scratch=force||!this.playing||!ring&&this.vinyl;this.jg={scratch,ring:!scratch};this.$.jog.classList.add('act');if(!scratch)this.$.jog.classList.add('ring');
+  const scratch=force||!this.playing||!ring&&this.vinyl;this.jg={scratch,ring:!scratch,p0:scratch?this.epos():null};this.$.jog.classList.add('act');if(!scratch)this.$.jog.classList.add('ring');
   if(scratch){if(this.playing)this.slipBegin();this.engStart('scr',this.S.on?undefined:(this.playing?this.curRate():0),0,.01);this.ep({t:'touch'})}return true}
 jogMove(hd,hv,om){const j=this.jg;if(!j)return;
-  if(j.scratch){this.ep({t:'hand',hd,hv});j.hv=hv;j.mt=performance.now()}
+  if(j.scratch){this.ep({t:'hand',hd,hv});j.hv=hv;j.hd=hd;j.mt=performance.now()}
   /* pitch bend follows ring speed: 1 turn per second = about ±20%, like the outer jog of a CDJ (it used to be ±90%, too
      jumpy to catch a beat); when the finger stops the bend fades back to normal speed */
   else{const t=1+clamp(om/(2*Math.PI)*.2,-.5,.5);this.nudge+=(t-this.nudge)*.5;this.applyRate();clearTimeout(this.nT);
@@ -1908,7 +1913,7 @@ tick(now,fno){
   if(fno%15===0&&ctx&&X.color==='dub'&&Math.abs(this.mx.color)>.02)this.applyColor();
   const d=this.dur(),f=t/d;
   /* DOM writes only when the value really changes: every write costs a style/layout pass, which makes Safari drop frames */
-  SS(this.$.ind,'transform','rotate('+((t/(+cfg.spr||1.8)*360)%360).toFixed(1)+'deg)');SP(this.$.rg,'--p',(Math.round(f*720)/720).toFixed(4));
+  SS(this.$.ind,'transform','rotate('+((this.vpos()/(+cfg.spr||1.8)*360)%360).toFixed(1)+'deg)');SP(this.$.rg,'--p',(Math.round(f*720)/720).toFixed(4));
   TX(this.$.el,fmt(t));TX(this.$.rm,'-'+fmt(d-t));
   SS(this.$.ph,'left',(f*100).toFixed(2)+'%');SS(this.$.pl,'width',(f*100).toFixed(2)+'%');
   const g=this.ghost();SS(this.$.gh,'display',g!=null?'block':'none');if(g!=null)SS(this.$.gh,'left',(g/d*100).toFixed(2)+'%');
@@ -2107,7 +2112,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16r';const ERRLOG=[];
+const APPV='2026-12-16s';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
