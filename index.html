@@ -983,8 +983,18 @@ function beatTrack(low,mid,high,SR){
       which wobbles with the waveform of low notes */
    for(let i=0;i<n;i++){const v=Math.abs(low[i]);while(t>h&&Math.abs(low[q[t-1]])<=v)t--;q[t++]=i;if(q[h]<=i-W)h++;pk[i]=Math.abs(low[q[h]])}
    const g=Math.max(1,Math.round(SR*.002)),ms=SR/1000,D=[];
+   /* beat phase from attack sharpness: fold the rise of the peak envelope over 2 ms by the beat period. Kicks rise within a
+      few ms, while sidechained bass swelling back or bass notes rise slowly, so they no longer pull the grid off the kick */
+   {const nb=Math.max(8,Math.round(bl*1000)),hst=new Float64Array(nb),step=Math.max(1,Math.round(ms));
+    for(let i=0;i+g<n;i+=step){const d=pk[i+g]-pk[i];if(d>0){const tm=(i+ms)/SR-.0025;hst[Math.floor((((tm/bl)%1)+1)%1*nb)%nb]+=d*d}}
+    let bi=0,bvv=-1;for(let k=0;k<nb;k++){const v=hst[(k+nb-1)%nb]*.5+hst[k]+hst[(k+1)%nb]*.5;if(v>bvv){bvv=v;bi=k}}
+    let tot=0;for(let k=0;k<nb;k++)tot+=hst[k];
+    if(bvv>4*tot/nb){const ph2=(bi+.5)/nb*bl;let dd=ph2-t0;dd-=Math.round(dd/bl)*bl;t0=(((t0+dd)%bl)+bl)%bl}}
+   /* exact attack time: the low band alone hides the kick's first, higher-pitched milliseconds, so use low+mid here */
+   const pk2=new Float32Array(n);h=0;t=0;const am=i=>Math.abs(low[i])+Math.abs(mid[i]);
+   for(let i=0;i<n;i++){const v=am(i);while(t>h&&am(q[t-1])<=v)t--;q[t++]=i;if(q[h]<=i-W)h++;pk2[i]=am(q[h])}
    for(let tb=t0;tb<n/SR-.1;tb+=bl){const c=tb*SR,i0=Math.floor(c-14*ms),i1=Math.floor(c+20*ms);if(i0<0||i1+g>=n)continue;
-     let bj=-1,bv=0,lo=1e9,hi=0;for(let j=i0;j<i1;j++){const d=pk[j+g]-pk[j];if(d>bv){bv=d;bj=j}if(pk[j]<lo)lo=pk[j];if(pk[j]>hi)hi=pk[j]}
+     let bj=-1,bv=0,lo=1e9,hi=0;for(let j=i0;j<i1;j++){const d=pk2[j+g]-pk2[j];if(d>bv){bv=d;bj=j}if(pk2[j]<lo)lo=pk2[j];if(pk2[j]>hi)hi=pk2[j]}
      if(bj<0||!(bv>.25*hi&&hi>1e-4))continue;D.push((bj+ms)/SR-.0025-tb)}
    if(D.length>=8){D.sort((x,y)=>x-y);const md=D[D.length>>1];if(Math.abs(md)<.02)t0=(((t0+md)%bl)+bl)%bl}}
   // downbeat: first beat where the track's energy really starts is taken as beat 1
@@ -1019,7 +1029,7 @@ function anaCore(low,mid,high,mono,SR){
         for(let k=0;k<12;k++){const a=chroma[(k+t)%12]-ma,b=prof[k]-mb;n+=a*b;da+=a*a;dbb+=b*b}return n/Math.sqrt(da*dbb+1e-12)};
       let bv=-2;for(let t=0;t<12;t++){const a=corr(PMAJ,t),b=corr(PMIN,t);if(a>bv){bv=a;key={name:NOTE[t],cam:CAM_MAJ[t]+'B'}}if(b>bv){bv=b;key={name:NOTE[t]+'m',cam:CAM_MIN[t]+'A'}}}}
   }catch(e){}
-  return{v:4,bands,PR,bpm,grid,key};
+  return{v:5,bands,PR,bpm,grid,key};
 }
 let AW=null;const awJobs=new Map();let awId=0;
 /* ---------- STEM separation (DSP): HPSS (17-frame / 17-bin medians) + mid/side centre, sharpened masks in 128 bands ---------- */
@@ -1562,7 +1572,7 @@ uiPlay(){const p=this.$.ply;p.classList.toggle('on',this.playing);p.classList.to
   this.$.cue.classList.toggle('on',!this.playing&&!!this.ld&&Math.abs(this.pos()-this.cue)<.06)}
 uiSync(){this.$.sync.classList.toggle('on',this.sync);this.flag('fsy',this.sync)}
 flag(c,on){const f=this.root.querySelector('.'+c);if(f)f.classList.toggle('on',on)}
-play(){ensure();if(this.slipA&&!this.S.on&&!this.loop.on){const g=this.slipEnd();if(g!=null)this.seek(g)}this.playing=true;clearTimeout(this._ht);const tr=this.track;this._ht=setTimeout(()=>{if(this.playing&&this.track===tr)HIST.add(tr)},10000);if(!this.S.on){if(this.buf&&this.engG)this.engStart('play',this.curRate(),this.curRate(),.002);else this.el.play().catch(()=>{})}else if(this.S.mode==='fling'){this.S.mode='play';this.ep({t:'mot',mode:'play',tv:this.curRate(),k:.002})}this.syncLoopEngine();this.uiPlay()}
+play(){ensure();if(this.slipA&&!this.S.on&&!this.loop.on){const g=this.slipEnd();if(g!=null)this.seek(g)}if(!this.playing)this.pst=performance.now();this.playing=true;clearTimeout(this._ht);const tr=this.track;this._ht=setTimeout(()=>{if(this.playing&&this.track===tr)HIST.add(tr)},10000);if(!this.S.on){if(this.buf&&this.engG)this.engStart('play',this.curRate(),this.curRate(),.002);else this.el.play().catch(()=>{})}else if(this.S.mode==='fling'){this.S.mode='play';this.ep({t:'mot',mode:'play',tv:this.curRate(),k:.002})}this.syncLoopEngine();this.uiPlay()}
 pause(){const sl=this.slipOn&&this.playing&&!this.slipA&&!this.busy();if(this.S.on)this.engStop(false);if(sl)this.slipBegin();this.playing=false;this.el.pause();this.syncLoopEngine();this.uiPlay()}
 togglePlay(){if(!this.ld)return toast('Muat lagu dulu ke deck '+this.N);
   if(this.S.on&&(this.S.mode==='brake'||this.S.mode==='spin')){this.playing=true;this.engStop(true);this.uiPlay();return}
@@ -1668,7 +1678,7 @@ async loadBg(tr,tok){
     this.buf=buf;tr.dur=buf.duration;tr.sr=buf.sampleRate;
     if(this.playing&&!this.S.on&&this.engG){this.engStart('play',this.curRate(),this.curRate(),.002)}else setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
     const info=()=>[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
-    if(tr.ana&&(tr.ana.v||1)<4)tr.ana=null; // old beat detector or low-resolution waveform: redo it now that the audio is decoded
+    if(tr.ana&&(tr.ana.v||1)<5)tr.ana=null; // old beat detector or low-resolution waveform: redo it now that the audio is decoded
     if(!tr.ana){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
       const ana=await ensureAna(tr,buf);if(tok!==this.tok)return;
       if(ana){const sv=this._sv;this.peaks=ana;this.key=ana.key;
@@ -1804,7 +1814,9 @@ tick(now,fno){
   if(S.on&&(S.mode==='brake'||S.mode==='spin')&&Math.abs(S.v)<.006){this.playing=false;this.engStop(false);this.uiPlay()}
   if(S.on&&S.mode==='fling'&&Math.abs(S.v)<.01)this.engStop(false);
   if(S.on&&S.mode==='srch'&&(S.p<=0||S.p>=this.dur()-.1)&&!this._se){this._se=1;this.ep({t:'mot',tv:0})}if(S.mode!=='srch')this._se=0;
-  if(this.sync&&this.bpm){const o=decks[1-this.i];if(o.bpm){const tp=(o.bpmEff()/this.bpm-1)/this.range;if(Math.abs(tp)<=1&&Math.abs(tp-this.pitch)>1e-4)this.setPitch(tp)}}
+  /* tempo master: follow the other deck only while it is playing, and when both play, the one that started first leads.
+     So loading (or cueing) a new track on the other deck never drags the tempo of the deck that is on air */
+  if(this.sync&&this.bpm){const o=decks[1-this.i];if(o.bpm&&o.playing&&!(this.playing&&(this.pst||0)<(o.pst||0))){const tp=(o.bpmEff()/this.bpm-1)/this.range;if(Math.abs(tp)<=1&&Math.abs(tp-this.pitch)>1e-4)this.setPitch(tp)}}
   if(fno%15===0&&ctx&&X.color==='dub'&&Math.abs(this.mx.color)>.02)this.applyColor();
   const d=this.dur(),f=t/d;
   /* DOM writes only when the value really changes: every write costs a style/layout pass, which makes Safari drop frames */
@@ -2007,7 +2019,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16m';const ERRLOG=[];
+const APPV='2026-12-16n';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
