@@ -265,12 +265,15 @@ body.ph[data-v=pad] .rc .rng{display:none}
 body.ph .tm small{font-size:11px;letter-spacing:-.2px}body.ph .tm b{font-size:16px}body.ph .tm .bpm{font-size:19px}body.ph .tm em{font-size:11px}
 body.ph[data-v=pad] .rc .sync{min-height:0!important;font-size:13px!important}
 body.ph[data-v=pad] .pm button{min-height:28px;font-size:13px}
+/* phone: short labels from data-s so nothing is cut off */
+body.ph [data-s]{font-size:0!important}body.ph [data-s]::before{content:attr(data-s);font-size:13px}
+body.ph[data-v=pad] .cdj [data-s]::before{font-size:13px}
 body.ph[data-v=pad] .pads{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
-body.ph[data-v=pad] .pad{height:clamp(28px,9vh,56px);font-size:14px}
+body.ph[data-v=pad] .pad{height:clamp(28px,12.5vh,64px);font-size:13px;letter-spacing:-.2px;padding:0 1px;text-overflow:clip}
 body.ph.ls[data-v=pad] .zw{height:clamp(22px,7vh,64px)}
 @media(max-height:420px){body.ph.ls[data-v=pad] .ta{display:none}body.ph.ls[data-v=pad] .pm button{min-height:24px}}
 body.ph.pt[data-v=pad] .pads{grid-template-columns:repeat(4,minmax(0,1fr))}
-body.ph[data-v=pad] .cdj .sm,body.ph[data-v=pad] .lbv,body.ph[data-v=pad] .rb{min-height:0;height:clamp(25px,7.4vh,40px);font-size:13px;padding:0 1px;overflow:hidden}
+body.ph[data-v=pad] .cdj .sm,body.ph[data-v=pad] .lbv,body.ph[data-v=pad] .rb{min-height:0;height:clamp(25px,9vh,46px);font-size:13px;padding:0 1px;overflow:hidden}
 body.ph[data-v=pad] .rb{width:auto;aspect-ratio:auto;border-radius:7px;border-width:2px}
 body.ph[data-v=pad] .rb svg{width:18px;height:14px}
 /* mini mixer beside the decks: channel faders, CUE, master, crossfader */
@@ -683,6 +686,7 @@ const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelecto
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem('mx_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('mx_'+k,JSON.stringify(v))}catch(e){}}};
+const PH=()=>document.body.classList.contains('ph');
 const DPR=()=>Math.min(2,window.devicePixelRatio||1);
 const HC=['#ff3b5c','#ff8a00','#ffd23f','#2fd56e','#1fc8e8','#4f7bff','#a66bff','#ff5fd0'];
 const fmt=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1)};
@@ -1127,14 +1131,14 @@ const deckHTML=(L,N)=>`
  <div class="s3"><div class="tm"><small>TIME</small><b class="el">0:00.0</b></div><div class="tm"><small>REMAIN</small><b class="rm">-0:00.0</b></div><div class="tm"><small>TEMPO <em class="rgt">±8</em></small><b class="pv">0.00%</b></div><div class="tm"><small>BPM</small><b class="bpm">--.-</b></div></div>
  <div class="s4"><i class="fmt on">MT</i><i class="fq on">Q</i><i class="sl fsl">SLIP</i><i class="lp flp">LOOP</i><i class="sy fsy">SYNC</i><i class="fvi">VINYL</i><i class="frv">REV</i><i class="fph"></i><i class="fcd" title="Hitung mundur (bar.ketukan) ke cue atau frasa berikutnya"></i></div>
 </div>
-<div class="pm"><button data-m="cue" class="on">HOT CUE</button><button data-m="loop">LOOP</button><button data-m="jump">JUMP</button><button data-m="smp">SAMPLER</button><button data-m="mem">MEMORY</button><button data-m="key">KEY</button><button data-m="stem">STEM</button></div>
+<div class="pm"><button data-m="cue" class="on" data-s="CUE">HOT CUE</button><button data-m="loop">LOOP</button><button data-m="jump">JUMP</button><button data-m="smp" data-s="SMPL">SAMPLER</button><button data-m="mem" data-s="MEM">MEMORY</button><button data-m="key">KEY</button><button data-m="stem">STEM</button></div>
 <div class="pads"></div>
 <div class="bdy">
  <div class="lc">
   <button class="sm lin">IN</button><button class="sm lout">OUT</button>
   <button class="sm lp lon">LOOP</button><div class="lbv">4</div>
   <button class="sm lhalf">½</button><button class="sm ldbl">×2</button>
-  <button class="sm bjb" aria-label="Beat jump mundur">◀ JMP</button><button class="sm bjf" aria-label="Beat jump maju">JMP ▶</button>
+  <button class="sm bjb" aria-label="Beat jump mundur" data-s="◀J">◀ JMP</button><button class="sm bjf" aria-label="Beat jump maju" data-s="J▶">JMP ▶</button>
   <button class="sm srb" aria-label="Search mundur">◀◀</button><button class="sm srf" aria-label="Search maju">▶▶</button>
   <button class="sm rv rev">REV</button><button class="sm sl slip">SLIP</button>
   <button class="sm brk">BRAKE</button><button class="sm spn">SPIN</button>
@@ -1146,7 +1150,7 @@ const deckHTML=(L,N)=>`
   <button class="sm rng">±8%</button>
   <div class="fader v pitch"><i></i></div>
   <div class="bend"><button class="sm bm" aria-label="Pitch bend turun">−</button><button class="sm bp" aria-label="Pitch bend naik">+</button></div>
-  <button class="sm trs">T.RESET</button>
+  <button class="sm trs" data-s="T.RST">T.RESET</button>
  </div>
 </div>
 <div class="ft">
@@ -1563,10 +1567,10 @@ renderPads(){this.padEls.forEach((b,i)=>{let txt='',set=false,pc='#555';
     if(this.pm==='cue'){set=this.hot[i]!=null;txt=set?'ABCDEFGH'[i]:'·';pc=HC[i]}
     else if(this.pm==='loop'){txt=LOOPL[i];set=this.loop.on&&this.loop.auto===LOOPB[i];pc='#ffd23f'}
     else if(this.pm==='jump'){txt=(JMP[i]>0?'+':'−')+Math.abs(JMP[i]);pc='#9fd7ff'}
-    else if(this.pm==='mem'){txt=['MEMORY','◀ CALL','CALL ▶','HAPUS','RELOOP','EXIT','AUTO CUE','CUE ⇤'][i];pc='#ff5a4a';set=i===4?this.loop.e>this.loop.s:i===5?this.loop.on:i===6?!!cfg.autoCue:i<3?true:i===3?this.mem.length>0:true;if(i===0)txt='MEMORY ('+this.mem.length+')'}
+    else if(this.pm==='mem'){txt=(PH()?['MEM','◀CALL','CALL▶','HAPUS','RELOOP','EXIT','A.CUE','CUE⇤']:['MEMORY','◀ CALL','CALL ▶','HAPUS','RELOOP','EXIT','AUTO CUE','CUE ⇤'])[i];pc='#ff5a4a';set=i===4?this.loop.e>this.loop.s:i===5?this.loop.on:i===6?!!cfg.autoCue:i<3?true:i===3?this.mem.length>0:true;if(i===0)txt=(PH()?'MEM ':'MEMORY (')+this.mem.length+(PH()?'':')')}
     else if(this.pm==='key'){txt=['−3','−2','−1','RESET','+1','+2','+3','KEY SYNC'][i];pc='#c28bff';set=i===3?this.ks===0:i===7?false:[-3,-2,-1,0,1,2,3][i]===this.ks;if(i===7)set=true}
-    else if(this.pm==='stem'){const st=this.stem||[1,1,1,1],on=x=>st[x]>0;txt=['VOCAL','DRUMS','BASS','INST','SOLO V','NO VOC','SOLO D','RESET'][i];pc=['#ff5ad1','#ffd23f','#2f7bff','#2fd56e','#ff5ad1','#2fd56e','#ffd23f','#c9ccd3'][i];
-      set=i<4?on(i):i===4?on(0)&&!on(1)&&!on(2)&&!on(3):i===5?!on(0)&&on(1)&&on(2)&&on(3):i===6?!on(0)&&on(1)&&!on(2)&&!on(3):st.every(x=>x>0);if(this.stemSt==='busy'&&i<7)txt=i===0?'MENYIAPKAN…':txt}
+    else if(this.pm==='stem'){const st=this.stem||[1,1,1,1],on=x=>st[x]>0;txt=(PH()?['VOC','DRUM','BASS','INST','ACAP','INSTR','BEAT','ALL']:['VOCAL','DRUMS','BASS','INST','SOLO V','NO VOC','SOLO D','RESET'])[i];pc=['#ff5ad1','#ffd23f','#2f7bff','#2fd56e','#ff5ad1','#2fd56e','#ffd23f','#c9ccd3'][i];
+      set=i<4?on(i):i===4?on(0)&&!on(1)&&!on(2)&&!on(3):i===5?!on(0)&&on(1)&&on(2)&&on(3):i===6?!on(0)&&on(1)&&!on(2)&&!on(3):st.every(x=>x>0);if(this.stemSt==='busy'&&i<7)txt=i===0?(PH()?'…':'MENYIAPKAN…'):txt}
     else{txt=SMP[i].name;set=true;pc='#c9ccd3'}
     b.textContent=txt;b.classList.toggle('set',set);b.style.setProperty('--pc',pc);b.classList.toggle('del',this.shift&&(this.pm==='cue'&&this.hot[i]!=null||this.pm==='smp'))})}
 setStem(st){this.stem=st;this.renderPads();this.stemUI();if(st.every(x=>x>0)){this.ep({t:'stl',lv:st});return}
@@ -2149,7 +2153,7 @@ new ResizeObserver(sizeCanvases).observe(document.body);
 /* phone layout switching */
 const phMq=matchMedia('(pointer:coarse) and (orientation:landscape) and (max-height:540px), (orientation:portrait) and (max-width:700px)');
 function setView(v){if(REMOTE)v='rm';document.body.dataset.v=v;$$('#vsw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));LS.set('view',v);requestAnimationFrame(sizeCanvases)}
-function phLayout(){const ph=phMq.matches,ls=innerWidth>innerHeight;document.body.classList.toggle('ph',ph);document.body.classList.toggle('ls',ph&&ls);document.body.classList.toggle('pt',ph&&!ls);
+function phLayout(){const ph=phMq.matches,ls=innerWidth>innerHeight;const was=document.body.classList.contains('ph');document.body.classList.toggle('ph',ph);if(was!==ph)setTimeout(()=>{try{decks.forEach(d=>d.renderPads())}catch(e){}});document.body.classList.toggle('ls',ph&&ls);document.body.classList.toggle('pt',ph&&!ls);
   document.documentElement.style.setProperty('--hh',$('header').offsetHeight+'px');fitRig();requestAnimationFrame(sizeCanvases)}
 $$('#vsw button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
 setView(LS.get('view','deck'));phLayout();addEventListener('resize',phLayout);phMq.addEventListener&&phMq.addEventListener('change',phLayout);
