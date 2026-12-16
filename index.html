@@ -1447,7 +1447,7 @@ vpos(){const now=FT||performance.now(),p=this.pos(),v=this._vp;
   if(now<=v.n)return v.t;
   const S=this.S,dt=(now-v.n)/1000,rate=S.on?S.v:(this.playing&&!this.el.paused?this.el.playbackRate:0);
   let t=v.t+rate*dt;const err=p-t,scr=S.on&&S.mode!=='play';
-  if(Math.abs(err)>(scr?.25:.06))t=p;else t+=err*(scr?.45:.06);
+  if(Math.abs(err)>(scr?.25:.15))t=p;else t+=err*(scr?.45:.06);
   v.t=t;v.n=now;return t}
 pos(){const S=this.S;if(S.on&&S.cr===S.rt&&S.ct>0){const h=heardT();if(h!=null)return Math.max(0,S.p+S.v*clamp(h-S.ct,-.5,.25))}
   if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
@@ -1762,11 +1762,13 @@ tick(now,fno){
 /* ---------- zoom waveform (RGB 3-band) ---------- */
 let zoomSec=LS.get('zoom',6);
 function drawZoom(d){const cv=d.$.zw;if(!cv.offsetParent)return;drawLane(d,cv.getContext('2d'),cv.width,cv.height,DPR())}
-let WV_BUF=new Float32Array(0),FT=0;
+let WV_BUF=new Float32Array(0),FT=0;const FST=[];
 /* audio clock of what is being heard right now (context seconds), so the waveform follows the sound card
    clock instead of the arrival time of position messages (which come in bursts on some drivers) */
+let HO=null;/* smoothed offset audio clock - performance clock, so jittery timestamps (Safari) do not shake the waveform */
 function heardT(){if(!ctx||ctx.state!=='running'||!ctx.getOutputTimestamp)return null;const ts=ctx.getOutputTimestamp();
-  if(!ts||!(ts.performanceTime>0))return null;const t=ts.contextTime+(performance.now()-ts.performanceTime)/1000;return Math.abs(t-ctx.currentTime)<.5?t:null}
+  if(!ts||!(ts.performanceTime>0))return null;const o=ts.contextTime-ts.performanceTime/1000;
+  if(HO==null||Math.abs(o-HO)>.08)HO=o;else HO+=(o-HO)*.05;const t=performance.now()/1000+HO;return Math.abs(t-ctx.currentTime)<.5?t:null}
 function wvBands(g,p,X0,k,nx,H){const nb=p.bands[0].length,mid=H/2,cols=['#1f62ff','#ff9a1f','#ffffff'],sc=[.97,.74,.5],PR=p.PR,spp=k*PR;
   const V=WV_BUF.length>=nx*3?WV_BUF:(WV_BUF=new Float32Array(nx*3+64));
   for(let b=0;b<3;b++){const arr=p.bands[b];
@@ -1911,12 +1913,14 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16';const ERRLOG=[];
+const APPV='2026-12-16c';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
   return ['Mixdeck versi '+APPV,'URL: '+location.href.split('#')[0],'Browser: '+navigator.userAgent,'Layar: '+innerWidth+'x'+innerHeight+' @'+(window.devicePixelRatio||1)+'x'+(b.classList.contains('ph')?' (HP, tampilan '+(b.dataset.v||'-')+')':' (desktop)'),
-    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Lagu di library: '+tracks.length,d,'Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
+    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Lagu di library: '+tracks.length,fpsInfo(),d,'Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
+function fpsInfo(){if(FST.length<30)return 'Frame: -';const s=[...FST].sort((a,b)=>a-b),m=s[s.length>>1];
+  return 'Frame: '+(1000/m).toFixed(0)+' fps, terlambat '+FST.filter(x=>x>m*1.6).length+'/'+FST.length+', terlama '+s[s.length-1].toFixed(0)+' ms'}
 function bugText(){const w=$('#bugWhat').value.trim(),st=$('#bugSteps').value.trim(),who=$('#bugWho').value.trim();
   return ['Masalah:',w||'(belum diisi)',st?'\nLangkah:\n'+st:'',who?'\nPelapor: '+who:'','\n--- info otomatis ---',bugInfo()].filter(Boolean).join('\n')}
 function bugRepo(){const h=location.hostname;if(/\.github\.io$/.test(h)){const o=h.split('.')[0],seg=location.pathname.split('/').filter(Boolean)[0];return o+'/'+(seg&&!/\.html?$/.test(seg)?seg:h)}return 'josuahbw/mixdeck'}
@@ -2231,7 +2235,7 @@ const tmp=new Float32Array(512),vuS=[0,0,0,0];
 const lvl=an=>{an.getFloatTimeDomainData(tmp);let m=0;for(let i=0;i<tmp.length;i++){const v=Math.abs(tmp[i]);if(v>m)m=v}return clamp((20*Math.log10(m+1e-6)+42)/42,0,1)};
 const vuEls=[$('#vuA b'),$('#vuB b'),$('#vuML b'),$('#vuMR b')],mvu=$('.mvu b');let fno=0;
 setInterval(()=>{decks.forEach(d=>{const L=d.loop;if(!d.buf||!L.on||d.bl||d.S.on||!d.playing||!(L.e>L.s))return;const t=d.pos();if(t>=L.e-.004)d.seekEl(L.s+Math.max(0,(t-L.e)%(L.e-L.s)))})},4);
-function frame(now){fno++;FT=now;
+function frame(now){fno++;if(FT){const dt=now-FT;FST.push(dt);if(FST.length>600)FST.shift()}FT=now;
   decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.ld)drawZoom(d)});drawWave();
   if(ctx){const ls=[lvl(decks[0].an),lvl(decks[1].an),lvl(M.anL),lvl(M.anR)];
     ls.forEach((v,i)=>{vuS[i]=Math.max(v,vuS[i]-.025);vuEls[i].style.height=((1-vuS[i])*100).toFixed(1)+'%'});mvu.style.width=((1-Math.max(vuS[2],vuS[3]))*100).toFixed(1)+'%';
