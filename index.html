@@ -706,6 +706,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <div class="stat" id="stat">Audio belum aktif. Ketuk di mana saja untuk mengaktifkan.</div>
   <h3>Mesin audio</h3>
   <label>Sample rate<select id="cSr"><option value="auto">Otomatis (sesuai perangkat)</option><option value="44100">44,1 kHz</option><option value="48000">48 kHz</option><option value="88200">88,2 kHz</option><option value="96000">96 kHz (high-res)</option></select></label>
+  <label>Kualitas proses<select id="cPerf"><option value="auto">Otomatis (menyesuaikan perangkat)</option><option value="high">Tinggi</option><option value="eco">Hemat (HP lama)</option></select></label>
   <label>Latensi / buffer<select id="cLat"><option value="interactive">Rendah (responsif)</option><option value="balanced">Seimbang</option><option value="playback">Aman (anti putus di HP lambat)</option></select></label>
   <label>Limiter master (cegah clipping)<input type="checkbox" id="cLim"></label>
   <h3>Tampilan</h3>
@@ -788,13 +789,19 @@ const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem('mx_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('mx_'+k,JSON.stringify(v))}catch(e){}}};
 const PH=()=>document.body.classList.contains('ph');
-const DPR=()=>Math.min(2,window.devicePixelRatio||1);
+/* dynamic quality (QS): level 2 = high, 1 = balanced, 0 = light. Start from the hardware, then the frame governor (see
+   qsTick) steps down when frames come late and back up when it runs smooth. Affects canvas resolution, VU rate and the
+   Master Tempo engine (75% vs 50% overlap: half the CPU). */
+const QS={lvl:1,max:2,last:0,good:0,why:'',
+  hw(){const hc=navigator.hardwareConcurrency||4,dm=navigator.deviceMemory||4,mob=matchMedia('(pointer:coarse)').matches;return dm<=2||hc<=2?0:!mob&&hc>=6&&dm>=4?2:1},
+  get dpr(){return this.lvl>=1?2:1.25},get vu(){return this.lvl>=2?1:this.lvl===1?2:3},get pv(){return this.lvl>=1?2:1}};
+const DPR=()=>Math.min(QS.dpr,window.devicePixelRatio||1);
 const HC=['#ff3b5c','#ff8a00','#ffd23f','#2fd56e','#1fc8e8','#4f7bff','#a66bff','#ff5fd0'];
 const fmt=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1)};
 const fmt2=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=Math.floor(s-m*60);return m+':'+(r<10?'0':'')+r};
 const db=x=>Math.pow(10,x/20);
 let tT;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2600)};
-const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,micLvl:.7,bpr:'auto'},LS.get('cfg',{}));
+const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,micLvl:.7,bpr:'auto',perf:'auto'},LS.get('cfg',{}));
 /* BPM range (like rekordbox/Serato): fold the detected tempo by x2 / x1/2 into the chosen range; the grid stays valid */
 function bpmR(b){if(!b||!cfg.bpr||cfg.bpr==='auto')return b;const [lo,hi]=cfg.bpr.split('-').map(Number);let k=0;while(b<lo&&k++<4)b*=2;while(b>hi&&k++<8)b/=2;return Math.round(b*100)/100}
 
@@ -1330,6 +1337,7 @@ VCore.prototype.msg=function(m){switch(m.t){
   case'stl':this.sTg=m.lv.slice();break;
   case'start':this.on=true;this.mode=m.mode;this.p=m.p;this.v=m.v;this.tv=m.tv;this.k=m.k;this.hand=false;this.wsA=false;this.pvX=0;if(m.kl!=null)this.kl=m.kl;break;
   case'kl':this.kl=m.on;break;
+  case'q':this.pq=m.pv;break;
   case'ks':this.ks=m.f||1;this.wsA=false;break;
   case'mot':if(m.mode!=null)this.mode=m.mode;if(m.tv!=null)this.tv=m.tv;if(m.k!=null)this.k=m.k;if(m.v!=null)this.v=m.v;this.hand=false;break;
   case'p':this.wsA=false;this.pvX=0;this.off=0;this.h0+=m.p-this.p;this.hb+=m.p-this.p;this.ht+=m.p-this.p;this.p=m.p;break;
@@ -1413,16 +1421,17 @@ VCore.prototype.rd=function(a,t){const x=t*this.bsr,i=x|0;if(i<1||i>=a.length-3)
    unwrapping is needed and any (changing) tempo works. Identity phase locking (Laroche & Dolson) keeps each spectral peak's
    neighbours coherent (no phasiness); on drum hits the phases are reset above 200 Hz so attacks stay sharp. One rotation per
    bin from the mid (L+R) spectrum is applied to both channels, so the stereo image is kept. */
-VCore.prototype.pvSetup=function(){const sr=this.sr,N=sr>60000?4096:2048,H=N/4,K=N/2+1;this.pN=N;this.pH=H;
-  const F=n=>new Float32Array(n);this.pw=F(N);for(let i=0;i<N;i++)this.pw[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+/* quality level q (set from the page per device): 2 = 75% overlap Hann (best), 1 = 50% overlap sqrt-Hann (about half the CPU) */
+VCore.prototype.pvSetup=function(){const sr=this.sr,N=sr>60000?4096:2048,ov=this.pq===1?2:4,H=N/ov,K=N/2+1;this.pN=N;this.pH=H;this.pOv=ov;
+  const F=n=>new Float32Array(n);this.pw=F(N);let sw=0;for(let i=0;i<N;i++){const h=.5-.5*Math.cos(2*Math.PI*i/N);this.pw[i]=ov===2?Math.sqrt(h):h;sw+=this.pw[i]*this.pw[i]}this.pG=H/sw;
   this.xr=F(N);this.xi=F(N);this.br=F(N);this.bi=F(N);this.aL=F(N);this.aR=F(N);this.oL=F(H);this.oR=F(H);
   this.Sr=F(K);this.Si=F(K);this.mg=F(K);this.ro=F(K);this.io=F(K);this.pk=new Int32Array(K);this.pi=H;this.pFirst=true;
   if(!this.sRev||this.sRev.length!==N){let lg=0;while((1<<lg)<N)lg++;this.sRev=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);this.sRev[i]=r}
     this.sCos=F(N/2);this.sSin=F(N/2);for(let i=0;i<N/2;i++){this.sCos[i]=Math.cos(2*Math.PI*i/N);this.sSin[i]=Math.sin(2*Math.PI*i/N)}}};
 /* start (or restart) at play head p, reading speed f: pre-fill the overlap-add with three plain frames so output is complete at once */
-VCore.prototype.pvInit=function(p,f){if(!this.pN||this.sRev.length!==this.pN)this.pvSetup();const N=this.pN,H=this.pH,sr=this.sr,w=this.pw,a0=this.a0,a1=this.a1,mono=a1===a0,aL=this.aL,aR=this.aR,g=1/1.5;
+VCore.prototype.pvInit=function(p,f){if(!this.pN||this.sRev.length!==this.pN||this.pOv!==(this.pq===1?2:4))this.pvSetup();const N=this.pN,H=this.pH,sr=this.sr,w=this.pw,a0=this.a0,a1=this.a1,mono=a1===a0,aL=this.aL,aR=this.aR,g=this.pG;
   aL.fill(0);aR.fill(0);const c0=p+(N/2)*f/sr;
-  for(let m=3;m>=1;m--){const c=c0-m*H*f/sr;for(let j=0;j<N;j++){const t=c+(j-N/2)*f/sr,ww=w[j]*w[j]*g,l=this.rd(a0,t);aL[j]+=l*ww;aR[j]+=(mono?l:this.rd(a1,t))*ww}
+  for(let m=this.pOv-1;m>=1;m--){const c=c0-m*H*f/sr;for(let j=0;j<N;j++){const t=c+(j-N/2)*f/sr,ww=w[j]*w[j]*g,l=this.rd(a0,t);aL[j]+=l*ww;aR[j]+=(mono?l:this.rd(a1,t))*ww}
     aL.copyWithin(0,H);aR.copyWithin(0,H);aL.fill(0,N-H);aR.fill(0,N-H)}
   this.pi=H;this.pFirst=true;this.pTr=false};
 VCore.prototype.pvHop=function(p,f){const N=this.pN,H=this.pH,K=N/2+1,sr=this.sr,w=this.pw,a0=this.a0,a1=this.a1,mono=a1===a0,xr=this.xr,xi=this.xi,br=this.br,bi=this.bi;
@@ -1458,7 +1467,7 @@ VCore.prototype.pvHop=function(p,f){const N=this.pN,H=this.pH,K=N/2+1,sr=this.sr
     const yLr=Lr*cr-Li*ci,yLi=Lr*ci+Li*cr,yRr=Rr*cr-Ri*ci,yRi=Rr*ci+Ri*cr;
     br[k]=yLr-yRi;bi[k]=yLi+yRr;if(k>0&&k<N/2){br[n]=yLr+yRi;bi[n]=-yLi+yRr}}
   this.fft(br,bi,true);
-  const aL=this.aL,aR=this.aR,g=1/(1.5*N);
+  const aL=this.aL,aR=this.aR,g=this.pG/N;
   for(let j=0;j<N;j++){aL[j]+=br[j]*w[j]*g;aR[j]+=bi[j]*w[j]*g}
   this.oL.set(aL.subarray(0,H));this.oR.set(aR.subarray(0,H));aL.copyWithin(0,H);aR.copyWithin(0,H);aL.fill(0,N-H);aR.fill(0,N-H);this.pi=0};
 class FxCore{constructor(sr){this.sr=sr;this.mode='pitch';this.st=0;this.bs=.5;this.rr=true;this.cx=.5;this.cnt=0;this.hL=0;this.hR=0;
@@ -1541,7 +1550,7 @@ build(){
     sp.connect(this.engG);this.engMode='script';this.engUp()});
   this.applyMx();
 }
-engUp(){this.engReady=true;if(this.buf&&this.engWant)this.engBuf(true);const q=this.eq;this.eq=[];q.forEach(m=>this.ep(m))}
+engUp(){this.engReady=true;this.ep({t:'q',pv:QS.pv});if(this.buf&&this.engWant)this.engBuf(true);const q=this.eq;this.eq=[];q.forEach(m=>this.ep(m))}
 ep(m){if(!this.engReady){this.eq.push(m);return}if(this.core)(Array.isArray(m)?m:[m]).forEach(x=>this.core.msg(x));else this.eng.port.postMessage(m)}
 engBuf(sync){const b=this.buf;if(!b||this.engHas)return;
   if(!this.engReady){this.engWant=true;return}
@@ -2112,12 +2121,12 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16s';const ERRLOG=[];
+const APPV='2026-12-16t';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
   return ['Mixdeck versi '+APPV,'URL: '+location.href.split('#')[0],'Browser: '+navigator.userAgent,'Layar: '+innerWidth+'x'+innerHeight+' @'+(window.devicePixelRatio||1)+'x'+(b.classList.contains('ph')?' (HP, tampilan '+(b.dataset.v||'-')+')':' (desktop)'),
-    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Lagu di library: '+tracks.length,fpsInfo(),d,PERF?'Tes kelancaran:\n'+PERF:'','Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
+    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Lagu di library: '+tracks.length,'Kualitas: '+(cfg.perf||'auto')+', level '+QS.lvl+'/'+QS.max+(QS.why?' ('+QS.why+')':''),fpsInfo(),d,PERF?'Tes kelancaran:\n'+PERF:'','Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
 function fpsInfo(){if(FST.length<30)return 'Frame: -';const s=[...FST].sort((a,b)=>a-b),m=s[s.length>>1],j=[...FJ].sort((a,b)=>a-b);
   return 'Frame: '+(1000/m).toFixed(0)+' fps, terlambat '+FST.filter(x=>x>m*1.6).length+'/'+FST.length+', terlama '+s[s.length-1].toFixed(0)+' ms, JS '+(j[j.length>>1]||0).toFixed(1)+'/'+(j[j.length-1]||0).toFixed(1)+' ms'}
 /* on-device smoothness test: switches parts of the per-frame work off one by one and counts late frames, so a report
@@ -2346,6 +2355,7 @@ $('#cMic').addEventListener('input',()=>{cfg.micLvl=+$('#cMic').value;cfgSave();
 $('#cBoothL').addEventListener('input',()=>{cfg.boothLvl=+$('#cBoothL').value;cfgSave();if(ctx)M.boothG.gain.setTargetAtTime(cfg.boothLvl,ctx.currentTime,.02)});
 $('#cBooth').addEventListener('change',()=>{cfg.booth=$('#cBooth').value;cfgSave();boothApply()});$('#cBooth').addEventListener('focus',listOutputs);
 $('#cSpr').addEventListener('change',()=>{cfg.spr=+$('#cSpr').value;cfgSave()});
+$('#cPerf').value=cfg.perf||'auto';$('#cPerf').addEventListener('change',()=>{cfg.perf=$('#cPerf').value;cfgSave();qsInit();toast('Kualitas proses: '+$('#cPerf').selectedOptions[0].textContent)});qsInit();
 $('#cBpr').value=cfg.bpr||'auto';$('#cBpr').addEventListener('change',()=>{cfg.bpr=$('#cBpr').value;cfgSave();
   decks.forEach(d=>{const a=d.track&&d.track.ana;if(a&&!d.gm&&a.bpm){d.bpm=bpmR(a.bpm);d.uiPitch();d.uiGrid();d.drawMarks()}});renderLib();toast('Rentang BPM: '+$('#cBpr').selectedOptions[0].textContent)});
 $('#cRel').value=cfg.rel;$('#cRel').addEventListener('change',()=>{cfg.rel=$('#cRel').value;LS.set('cfg',cfg)});$('#cSr').value=cfg.sr;$('#cLat').value=cfg.lat;$('#cLim').checked=cfg.lim;$('#cRec').value=cfg.rec;
@@ -2480,12 +2490,22 @@ const vuEls=[$('#vuA b'),$('#vuB b'),$('#vuML b'),$('#vuMR b')],mvu=$('.mvu b');
 setInterval(()=>{decks.forEach(d=>{const L=d.loop;if(!d.buf||!L.on||d.bl||d.S.on||!d.playing||!(L.e>L.s))return;const t=d.pos();if(t>=L.e-.004)d.seekEl(L.s+Math.max(0,(t-L.e)%(L.e-L.s)))})},8);
 function frame(now){fno++;if(FT){const dt=now-FT;FST.push(dt);if(FST.length>600)FST.shift()}FT=now;
   const fj=performance.now();decks.forEach(d=>d.tick(now,fno));decks.forEach(d=>{if(!d.ld)drawZoom(d)});if(PF.wave)drawWave();
-  if(ctx&&PF.vu){const ls=[lvl(decks[0].an),lvl(decks[1].an),lvl(M.anL),lvl(M.anR)];
+  if(ctx&&PF.vu&&fno%QS.vu===0){const ls=[lvl(decks[0].an),lvl(decks[1].an),lvl(M.anL),lvl(M.anR)];
     ls.forEach((v,i)=>{vuS[i]=Math.max(v,vuS[i]-.025);SS(vuEls[i],'height',((1-vuS[i])*100).toFixed(0)+'%')});SS(mvu,'width',((1-Math.max(vuS[2],vuS[3]))*100).toFixed(0)+'%');
     if(BF.E&&fno%12===0&&Math.abs(BF.bpm()-(BF.lastBpm||0))>.05)BF.apply()}
   if(rec)$('#bRec').textContent='■ '+fmt2((performance.now()-rec.t0)/1000)+' · '+(rec.bytes()/1048576).toFixed(0)+' MB';
-  FJ.push(performance.now()-fj);if(FJ.length>600)FJ.shift();
+  FJ.push(performance.now()-fj);if(FJ.length>600)FJ.shift();if(fno%30===0)qsTick(now);
   requestAnimationFrame(frame)}
+function qsSet(l,why){l=Math.max(0,Math.min(2,l));if(l===QS.lvl)return;const dp=QS.dpr;QS.lvl=l;QS.why=why||'';
+  if(QS.dpr!==dp)sizeCanvases();decks.forEach(d=>d.ep&&d.ep({t:'q',pv:QS.pv}))}
+function qsInit(){const p=cfg.perf||'auto';QS.max=p==='high'?2:p==='eco'?0:Math.max(1,QS.hw());QS.good=0;QS.last=performance.now();qsSet(p==='high'?2:p==='eco'?0:QS.hw(),'awal')}
+/* every ~0.5 s: look at the last 2 s of frames. Many late frames or heavy JS -> one level down (at most every 6 s);
+   20 s smooth -> one level up, never above what the setting/hardware allows */
+function qsTick(now){if((cfg.perf||'auto')!=='auto'||document.hidden)return;const n=Math.min(FST.length,120);if(n<60)return;
+  const f=FST.slice(-n).filter(x=>x<250),j=FJ.slice(-n).sort((a,b)=>a-b);if(f.length<40)return;const s=[...f].sort((a,b)=>a-b),m=s[s.length>>1];
+  const late=f.filter(x=>x>m*1.6).length/f.length,js=j[j.length>>1]||0;
+  if((late>.08||js>m*.45)&&now-QS.last>6000){QS.last=now;QS.good=0;qsSet(QS.lvl-1,'frame terlambat '+Math.round(late*100)+'%, JS '+js.toFixed(1)+' ms');return}
+  if(late<.015&&js<m*.2){if(!QS.good)QS.good=now;if(now-QS.good>20000&&QS.lvl<QS.max&&now-QS.last>6000){QS.last=now;QS.good=0;qsSet(QS.lvl+1,'lancar')}}else QS.good=0}
 new ResizeObserver(sizeCanvases).observe(document.body);
 {const ro=new ResizeObserver(()=>requestAnimationFrame(sizeCanvases));decks.forEach(d=>ro.observe(d.$.zw));ro.observe($('#wvc'))}
 /* phone layout switching */
