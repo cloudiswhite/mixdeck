@@ -128,7 +128,7 @@ claude-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 /* ---------- desktop: whole rig fits one screen (scaled when the window is short) ---------- */
 html:has(body.fit),body.fit{overflow:hidden;overscroll-behavior:none;height:100%}
 body.fit #rig{position:fixed;left:0;top:var(--fh,53px)}
-body.fit #rig{max-width:none;margin:0;transform-origin:0 0;grid-template-rows:minmax(124px,.34fr) 1fr auto;overflow:hidden;gap:7px;padding:7px}
+body.fit #rig{max-width:none;margin:0;transform-origin:0 0;grid-template-rows:minmax(150px,.42fr) 1fr auto;overflow:hidden;gap:7px;padding:7px}
 body.fit #wv{height:auto;min-height:0}
 body.fit #wvc{position:absolute;inset:0}
 body.fit .cdj{gap:7px}
@@ -184,7 +184,7 @@ body.fit .bfd{padding:4px 9px}
 body.fit.cmp header{padding:3px 8px}
 body.fit.cmp .tb{min-height:30px;padding:0 9px;font-size:14px}
 body.fit.cmp .logo{font-size:17px}
-body.fit.cmp #rig{grid-template-rows:minmax(92px,.3fr) 1fr auto}
+body.fit.cmp #rig{grid-template-rows:minmax(112px,.36fr) 1fr auto}
 body.fit.cmp .bdy{min-height:206px}
 body.fit.cmp .scr{padding:4px;gap:3px}
 body.fit.cmp .ta{display:none}
@@ -875,7 +875,7 @@ function beatTrack(low,mid,high,SR){
   return{bpm,grid}
 }
 function anaCore(low,mid,high,mono,SR){
-  const dur=low.length/SR,PR=150,nb=Math.ceil(dur*PR),bands=[new Float32Array(nb),new Float32Array(nb),new Float32Array(nb)],src=[low,mid,high];
+  const dur=low.length/SR,PR=400,nb=Math.ceil(dur*PR),bands=[new Float32Array(nb),new Float32Array(nb),new Float32Array(nb)],src=[low,mid,high];
   for(let k=0;k<3;k++){const a=src[k],o=bands[k];let mx=1e-6;for(let b=0;b<nb;b++){const s0=Math.floor(b*SR/PR),s1=Math.min(a.length,Math.floor((b+1)*SR/PR));let m=0;for(let j=s0;j<s1;j++){const v=a[j]<0?-a[j]:a[j];if(v>m)m=v}o[b]=m;if(m>mx)mx=m}
     const sc=.95/mx;for(let b=0;b<nb;b++)o[b]*=sc}
   const bt=beatTrack(low,mid,high,SR),bpm=bt.bpm,grid=bt.grid;
@@ -894,7 +894,7 @@ function anaCore(low,mid,high,mono,SR){
         for(let k=0;k<12;k++){const a=chroma[(k+t)%12]-ma,b=prof[k]-mb;n+=a*b;da+=a*a;dbb+=b*b}return n/Math.sqrt(da*dbb+1e-12)};
       let bv=-2;for(let t=0;t<12;t++){const a=corr(PMAJ,t),b=corr(PMIN,t);if(a>bv){bv=a;key={name:NOTE[t],cam:CAM_MAJ[t]+'B'}}if(b>bv){bv=b;key={name:NOTE[t]+'m',cam:CAM_MIN[t]+'A'}}}}
   }catch(e){}
-  return{v:2,bands,PR,bpm,grid,key};
+  return{v:3,bands,PR,bpm,grid,key};
 }
 let AW=null;const awJobs=new Map();let awId=0;
 function anaWorker(){if(AW!==null)return AW;
@@ -1451,7 +1451,7 @@ async loadBg(tr,tok){
     this.buf=buf;tr.dur=buf.duration;tr.sr=buf.sampleRate;
     if(this.playing&&!this.S.on&&this.engG){this.engStart('play',this.curRate(),this.curRate(),.002)}else setTimeout(()=>{if(tok===this.tok)this.engBuf()},600);this.syncLoopEngine();
     const info=()=>[tr.artist,fmt2(buf.duration),(buf.sampleRate/1000).toFixed(1)+' kHz'].filter(Boolean).join(' · ');
-    if(tr.ana&&(tr.ana.v||1)<2)tr.ana=null; // analysed by the old beat detector: redo it now that the audio is decoded
+    if(tr.ana&&(tr.ana.v||1)<3)tr.ana=null; // old beat detector or low-resolution waveform: redo it now that the audio is decoded
     if(!tr.ana){this.$.ta.textContent=[tr.artist,'Menganalisis waveform, BPM dan kunci…'].filter(Boolean).join(' · ');
       const ana=await ensureAna(tr,buf);if(tok!==this.tok)return;
       if(ana){const sv=this._sv;this.peaks=ana;this.key=ana.key;
@@ -1597,16 +1597,26 @@ tick(now,fno){
 /* ---------- zoom waveform (RGB 3-band) ---------- */
 let zoomSec=LS.get('zoom',6);
 function drawZoom(d){const cv=d.$.zw;if(!cv.offsetParent)return;drawLane(d,cv.getContext('2d'),cv.width,cv.height,DPR())}
+let WV_BUF=new Float32Array(0);
 const PHC={INTRO:'#3a7bd5',UP:'#e0a43a',DOWN:'#7a5cd6',CHORUS:'#e5484d',OUTRO:'#2f9e8f'};
 function drawLane(d,g,W,H,r){g.fillStyle='#020305';g.fillRect(0,0,W,H);
   if(!d.peaks){g.fillStyle='#4a5260';g.font=(13*r)+'px Barlow, sans-serif';g.fillText(d.ld?'Menganalisis waveform…':'Tidak ada lagu',(g.lx||10)*r,H/2+5*r);return}
   const p=d.peaks,nb=p.bands[0].length,t=d.vpos(),Vs=zoomSec*d.rate(),t0=t-Vs/2,k=Vs/W,mid=H/2,stp=Math.max(1,Math.round(1.5*r));
   if(d.loop.on||d.loop.e>d.loop.s){const x0=(d.loop.s-t0)/k,x1=(d.loop.e-t0)/k;g.fillStyle=d.loop.on?'rgba(255,210,63,.18)':'rgba(255,255,255,.05)';g.fillRect(x0,0,x1-x0,H)}
-  const cols=['#2f7bff','#ffa22b','#f4f4f4'],sc=[.98,.7,.42];
-  for(let b=0;b<3;b++){const arr=p.bands[b];g.fillStyle=cols[b];g.beginPath();
-    // columns are anchored to absolute song time (not to screen pixels) so the shape scrolls rigidly instead of shimmering
-    const D=stp*k;for(let n=Math.floor(t0/D);;n++){const tt=n*D,x=(tt-t0)/k;if(x>=W)break;if(tt<0)continue;const a=Math.floor(tt*p.PR);if(a>=nb)break;const e=Math.min(nb,Math.max(a+1,Math.floor((tt+D)*p.PR)));let m=0;for(let j=a;j<e;j++)if(arr[j]>m)m=arr[j];
-      const h=m*mid*sc[b];if(h>.3)g.rect(x,mid-h,stp,h*2)}g.fill()}
+  /* CDJ style 3-band: one column per device pixel, columns anchored to song time, linear interpolation when zoomed in,
+     peak-hold when zoomed out, soft gamma so quiet detail stays visible, smooth mirrored outline per band */
+  const cols=['#1f62ff','#ff9a1f','#ffffff'],edge=['#6fa0ff','#ffc46b','#ffffff'],sc=[.97,.74,.5],PR=p.PR,spp=k*PR,n0=Math.floor(t0/k),nx=Math.ceil(W)+2;
+  const V=WV_BUF.length>=nx*3?WV_BUF:(WV_BUF=new Float32Array(nx*3+64)),X0=n0*k;
+  for(let b=0;b<3;b++){const arr=p.bands[b];
+    for(let i=0;i<nx;i++){const tt=X0+i*k;let m=0;
+      if(tt>=0){const f=tt*PR;if(spp<=1){const j=Math.floor(f);if(j<nb-1){const u=f-j;m=arr[j]+(arr[j+1]-arr[j])*u}else if(j<nb)m=arr[j]}
+        else{const a=Math.floor(f),e=Math.min(nb,Math.max(a+1,Math.floor(f+spp)));for(let j=a;j<e;j++)if(arr[j]>m)m=arr[j]}}
+      V[b*nx+i]=m>0?Math.pow(m,.85):0}}
+  const xo=(X0-t0)/k;
+  for(let b=0;b<3;b++){const o=b*nx;g.beginPath();g.moveTo(xo,mid);
+    for(let i=0;i<nx;i++)g.lineTo(xo+i,mid-V[o+i]*mid*sc[b]);
+    for(let i=nx-1;i>=0;i--)g.lineTo(xo+i,mid+V[o+i]*mid*sc[b]);
+    g.closePath();g.fillStyle=cols[b];g.fill()}
   if(d.bpm){const bl=60/d.bpm;let n=Math.ceil((t0-d.grid)/bl);for(;;n++){const bt=d.grid+n*bl;if(bt>t0+Vs)break;const x=(bt-t0)/k,dn=((n%4)+4)%4===0;
     g.fillStyle=dn?'rgba(255,60,60,.95)':'rgba(255,255,255,.5)';g.fillRect(x,0,dn?2*r:r,6*r);g.fillRect(x,H-6*r,dn?2*r:r,6*r);if(dn){g.fillStyle='rgba(255,255,255,.18)';g.fillRect(x,0,r,H)}}}
   d.hot.forEach((h,i)=>{if(h==null)return;const x=(h-t0)/k;if(x<-10||x>W+10)return;g.fillStyle=HC[i];g.beginPath();g.moveTo(x,0);g.lineTo(x+9*r,0);g.lineTo(x,10*r);g.fill();g.fillRect(x,0,1.5*r,H);
