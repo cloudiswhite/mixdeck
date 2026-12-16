@@ -50,7 +50,7 @@ app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 <div class="hint">Putar HP ke landscape untuk tampilan dua deck dan mixer berdampingan.</div>
 
 <style>
-#rig{display:grid;grid-template-columns:minmax(0,1fr) minmax(236px,272px) minmax(0,1fr);gap:8px;padding:8px;max-width:1560px;margin:0 auto}
+#rig{display:grid;grid-template-columns:minmax(0,1fr) minmax(236px,300px) minmax(0,1fr);gap:8px;padding:8px;max-width:1560px;margin:0 auto}
 @media(max-width:900px){#rig{grid-template-columns:minmax(0,1fr) 224px minmax(0,1fr);gap:6px;padding:6px}}
 @media(max-width:660px){#rig{grid-template-columns:minmax(0,1fr)}#mixer{order:2}#dB{order:3}#bfx{order:4}}
 .cdj{--dc:var(--A);background:var(--metal);border:1px solid #2c2f35;border-radius:16px;padding:9px;display:flex;flex-direction:column;gap:8px;box-shadow:inset 0 1px 0 #ffffff12,0 10px 30px #0008}
@@ -124,7 +124,7 @@ app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .rb.on{border-color:var(--led);color:var(--led);box-shadow:0 0 14px color-mix(in srgb,var(--led) 60%,transparent),inset 0 0 10px color-mix(in srgb,var(--led) 35%,transparent)}
 .rb.blink{border-color:var(--led);color:var(--led);box-shadow:0 0 14px color-mix(in srgb,var(--led) 60%,transparent),inset 0 0 10px color-mix(in srgb,var(--led) 35%,transparent);animation:bl .9s steps(1) infinite}
 @keyframes bl{50%{border-color:#3a3d44;color:#c9ccd3;box-shadow:none}}
-.ut{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.ut .sm{min-height:44px;font-size:15px}.ut [hidden]{display:none!important}
+.ut{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.ut .sm.sh{display:block;margin:0;text-align:center}.ut .sm{min-height:44px;font-size:15px}.ut [hidden]{display:none!important}
 </style>
 
 <style>
@@ -133,7 +133,7 @@ app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 /* ---------- desktop: whole rig fits one screen (scaled when the window is short) ---------- */
 html:has(body.fit),body.fit{overflow:hidden;overscroll-behavior:none;height:100%}
 body.fit #rig{position:fixed;left:0;top:var(--fh,53px)}
-body.fit #rig{max-width:none;margin:0;transform-origin:0 0;grid-template-rows:minmax(150px,.42fr) 1fr auto;overflow:hidden;gap:7px;padding:7px}
+body.fit #rig{max-width:none;margin:0;transform-origin:0 0;grid-template-rows:minmax(150px,.32fr) 1fr auto;overflow:hidden;gap:7px;padding:7px}
 body.fit #wv{height:auto;min-height:0}
 body.fit #wvc{position:absolute;inset:0}
 body.fit .cdj{gap:7px}
@@ -153,7 +153,14 @@ body.fit .ut .sm{min-height:40px}
 body.fit #mixer{gap:6px}
 body.fit .strip .knob svg{width:34px;height:34px}
 body.fit .strip .sm{margin:2px 0;min-height:30px}
-body.fit .chf{height:112px}
+body.fit .chf{height:150px}
+/* desktop mixer: EQ knobs in pairs (TRIM/HI, MID/LOW, COLOR) so the channel faders get more travel */
+body.fit .strip{display:grid;grid-template-columns:1fr 1fr;justify-items:center;align-content:start;gap:2px 4px}
+body.fit .strip .knob.col,body.fit .strip .sm,body.fit .strip .fcol{grid-column:1/-1}
+body.fit:not(.cmp) #mixer .strips{flex:1;min-height:0}
+body.fit:not(.cmp) .strip{grid-template-rows:auto auto auto auto minmax(150px,1fr)}
+body.fit:not(.cmp) .strip .fcol{height:auto;min-height:150px;align-self:stretch}body.fit:not(.cmp) .chf{height:auto;min-height:150px}
+body.fit .strip .fader.v i{left:-6px;right:-6px}body.fit:not(.cmp) .mcen{justify-content:flex-start}body.fit:not(.cmp) .mvus{flex:1;height:auto;min-height:128px;max-height:none}
 body.fit .mvus{height:128px}
 body.fit .cfx{padding:5px;gap:4px}
 body.fit .cfx .row{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
