@@ -138,7 +138,8 @@ body.fit #wv{height:auto;min-height:0}
 body.fit #wvc{position:absolute;inset:0}
 body.fit .cdj{gap:7px}
 body.fit .bdy{flex:1 1 0;min-height:236px;container-type:size}
-body.fit .jog{width:min(100cqh - 6px,100cqw - 196px,360px)}
+/* explicit height too: iPad Safari stretches the grid item vertically and ignores aspect-ratio, which made the jog an oval */
+body.fit .jog{width:min(100cqh - 6px,100cqw - 196px,360px);height:min(100cqh - 6px,100cqw - 196px,360px);align-self:center;flex:none}
 body.fit .lc{height:100%;grid-auto-rows:minmax(0,1fr);align-content:stretch}
 body.fit .lc .sm{min-height:0}
 body.fit .rc{height:100%;gap:4px}
@@ -576,7 +577,7 @@ body.learning [data-mid]{outline:1px dashed #ffd23f88;outline-offset:2px}
     <div class="bfd"><small>BEAT FX</small><b id="bfName">ECHO</b><b id="bfBeat">1/2</b><div class="r"><span id="bfMs">— ms</span><span id="bfCh">MASTER</span><span id="bfPrm"></span></div></div>
     <div class="bfl" id="bfList"></div>
     <div class="bfc">
-      <div class="seg"><button id="bfDn" aria-label="Beat lebih pendek">◀</button><span>BEAT</span><button id="bfUp" aria-label="Beat lebih panjang">▶</button></div>
+      <div class="seg"><button id="bfDn" aria-label="Beat lebih pendek">◀︎</button><span>BEAT</span><button id="bfUp" aria-label="Beat lebih panjang">▶︎</button></div>
       <div class="seg xpad" id="bfX"><span>X-PAD</span><button data-b="2">1/4</button><button data-b="3">1/2</button><button data-b="4">3/4</button><button data-b="5">1</button><button data-b="6">2</button><button data-b="7">4</button></div>
       <div class="seg" id="bfChs"><button data-ch="A">CH 1</button><button data-ch="M" class="on">MASTER</button><button data-ch="B">CH 2</button></div>
       <div class="knob" data-mid="bfxPrm" data-l="PARAM"></div>
@@ -734,7 +735,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
     <li><b>CUE</b>: saat pause tekan untuk menyimpan titik, tahan untuk preview. Saat main, kembali ke cue dan berhenti. <b>PLAY</b> berkedip saat pause.</li>
     <li><b>SYNC</b> menyamakan tempo dan fase. <b>MT</b> (master tempo) menjaga nada saat tempo berubah. <b>T.RESET</b> kembali ke 0%.</li>
     <li><b>Loop</b>: IN, OUT, LOOP/EXIT, ½, ×2. Loop berjalan presisi per sampel saat MT mati atau tempo 0%.</li>
-    <li><b>BEAT JUMP</b> ◀ ▶, <b>SEARCH</b> ◀◀ ▶▶ (tahan), <b>REV</b> putar mundur, <b>BRAKE</b> berhenti seperti piringan, <b>SPIN</b> backspin.</li>
+    <li><b>BEAT JUMP</b> ◀︎ ▶︎, <b>SEARCH</b> ◀︎◀︎ ▶︎▶︎ (tahan), <b>REV</b> putar mundur, <b>BRAKE</b> berhenti seperti piringan, <b>SPIN</b> backspin.</li>
     <li><b>SLIP</b>: selama loop, scratch atau reverse, lagu tetap berjalan di belakang (garis putih di overview); saat dilepas, lagu lanjut dari posisi itu.</li>
   </ul>
   <h3>Pad</h3>
@@ -747,7 +748,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <p>Nyalakan Split cue: telinga kiri berisi channel yang tombol CUE-nya aktif, telinga kanan berisi master. Pakai kabel splitter stereo ke 2×mono untuk memisah speaker dan headphone.</p>
   <h3>Kualitas dan rekaman</h3>
   <p>Menu Audio mengatur sample rate (hingga 96 kHz), latensi, limiter, dan format rekaman (WAV 24-bit, WAV 32-bit float, atau terkompresi).</p>
-  <h3 id="kbh">Shortcut keyboard</h3><div class="kh"><h4>DECK 1 (tangan kiri)</h4><div><span>Play / pause</span><span><kbd>Q</kbd></span></div><div><span>Cue (tahan)</span><span><kbd>W</kbd></span></div><div><span>Hot cue 1–4 / 5–8</span><span><kbd>1</kbd>–<kbd>4</kbd> / Shift</span></div><div><span>Loop on/off</span><span><kbd>E</kbd></span></div><div><span>Loop ½ / ×2</span><span><kbd>C</kbd> / <kbd>V</kbd></span></div><div><span>Beat jump ◀ / ▶</span><span><kbd>Z</kbd> / <kbd>X</kbd></span></div><div><span>Pitch bend − / +</span><span><kbd>S</kbd> / <kbd>D</kbd></span></div><div><span>Tempo − / +</span><span>Shift+<kbd>S</kbd> / <kbd>D</kbd></span></div><div><span>Tempo reset</span><span><kbd>T</kbd></span></div><div><span>Sync</span><span><kbd>A</kbd></span></div><div><span>Reverse</span><span><kbd>R</kbd></span></div><div><span>Load lagu</span><span><kbd>G</kbd></span></div><h4>DECK 2 (tangan kanan)</h4><div><span>Play / pause</span><span><kbd>P</kbd></span></div><div><span>Cue (tahan)</span><span><kbd>O</kbd></span></div><div><span>Hot cue 1–4 / 5–8</span><span><kbd>7</kbd>–<kbd>0</kbd> / Shift</span></div><div><span>Loop on/off</span><span><kbd>I</kbd></span></div><div><span>Loop ½ / ×2</span><span><kbd>,</kbd> / <kbd>.</kbd></span></div><div><span>Beat jump ◀ / ▶</span><span><kbd>N</kbd> / <kbd>M</kbd></span></div><div><span>Pitch bend − / +</span><span><kbd>J</kbd> / <kbd>K</kbd></span></div><div><span>Tempo − / +</span><span>Shift+<kbd>J</kbd> / <kbd>K</kbd></span></div><div><span>Tempo reset</span><span><kbd>Y</kbd></span></div><div><span>Sync</span><span><kbd>L</kbd></span></div><div><span>Reverse</span><span><kbd>U</kbd></span></div><div><span>Load lagu</span><span><kbd>H</kbd></span></div><h4>UMUM</h4><div><span>Crossfader</span><span><kbd>←</kbd> <kbd>→</kbd></span></div><div><span>Crossfader penuh kiri/kanan</span><span>Shift+<kbd>←</kbd> / <kbd>→</kbd></span></div><div><span>Crossfader tengah</span><span><kbd>↓</kbd></span></div><div><span>Play/pause semua deck</span><span><kbd>Spasi</kbd></span></div><div><span>Beat FX on/off</span><span><kbd>F</kbd></span></div><div><span>Daftar shortcut</span><span><kbd>?</kbd></span></div></div>
+  <h3 id="kbh">Shortcut keyboard</h3><div class="kh"><h4>DECK 1 (tangan kiri)</h4><div><span>Play / pause</span><span><kbd>Q</kbd></span></div><div><span>Cue (tahan)</span><span><kbd>W</kbd></span></div><div><span>Hot cue 1–4 / 5–8</span><span><kbd>1</kbd>–<kbd>4</kbd> / Shift</span></div><div><span>Loop on/off</span><span><kbd>E</kbd></span></div><div><span>Loop ½ / ×2</span><span><kbd>C</kbd> / <kbd>V</kbd></span></div><div><span>Beat jump ◀︎ / ▶︎</span><span><kbd>Z</kbd> / <kbd>X</kbd></span></div><div><span>Pitch bend − / +</span><span><kbd>S</kbd> / <kbd>D</kbd></span></div><div><span>Tempo − / +</span><span>Shift+<kbd>S</kbd> / <kbd>D</kbd></span></div><div><span>Tempo reset</span><span><kbd>T</kbd></span></div><div><span>Sync</span><span><kbd>A</kbd></span></div><div><span>Reverse</span><span><kbd>R</kbd></span></div><div><span>Load lagu</span><span><kbd>G</kbd></span></div><h4>DECK 2 (tangan kanan)</h4><div><span>Play / pause</span><span><kbd>P</kbd></span></div><div><span>Cue (tahan)</span><span><kbd>O</kbd></span></div><div><span>Hot cue 1–4 / 5–8</span><span><kbd>7</kbd>–<kbd>0</kbd> / Shift</span></div><div><span>Loop on/off</span><span><kbd>I</kbd></span></div><div><span>Loop ½ / ×2</span><span><kbd>,</kbd> / <kbd>.</kbd></span></div><div><span>Beat jump ◀︎ / ▶︎</span><span><kbd>N</kbd> / <kbd>M</kbd></span></div><div><span>Pitch bend − / +</span><span><kbd>J</kbd> / <kbd>K</kbd></span></div><div><span>Tempo − / +</span><span>Shift+<kbd>J</kbd> / <kbd>K</kbd></span></div><div><span>Tempo reset</span><span><kbd>Y</kbd></span></div><div><span>Sync</span><span><kbd>L</kbd></span></div><div><span>Reverse</span><span><kbd>U</kbd></span></div><div><span>Load lagu</span><span><kbd>H</kbd></span></div><h4>UMUM</h4><div><span>Crossfader</span><span><kbd>←</kbd> <kbd>→</kbd></span></div><div><span>Crossfader penuh kiri/kanan</span><span>Shift+<kbd>←</kbd> / <kbd>→</kbd></span></div><div><span>Crossfader tengah</span><span><kbd>↓</kbd></span></div><div><span>Play/pause semua deck</span><span><kbd>Spasi</kbd></span></div><div><span>Beat FX on/off</span><span><kbd>F</kbd></span></div><div><span>Daftar shortcut</span><span><kbd>?</kbd></span></div></div>
   <h3>Catatan</h3>
   <p>Di iPhone, matikan mode senyap agar suara keluar. MIDI hanya jalan di browser yang mendukung Web MIDI (Chrome/Edge).</p>
 </div></div>
@@ -1235,8 +1236,8 @@ const deckHTML=(L,N)=>`
   <button class="sm lin">IN</button><button class="sm lout">OUT</button>
   <button class="sm lp lon">LOOP</button><div class="lbv">4</div>
   <button class="sm lhalf">½</button><button class="sm ldbl">×2</button>
-  <button class="sm bjb" aria-label="Beat jump mundur" data-s="◀J">◀ JMP</button><button class="sm bjf" aria-label="Beat jump maju" data-s="J▶">JMP ▶</button>
-  <button class="sm srb" aria-label="Search mundur">◀◀</button><button class="sm srf" aria-label="Search maju">▶▶</button>
+  <button class="sm bjb" aria-label="Beat jump mundur" data-s="◀︎J">◀︎ JMP</button><button class="sm bjf" aria-label="Beat jump maju" data-s="J▶︎">JMP ▶︎</button>
+  <button class="sm srb" aria-label="Search mundur">◀︎◀︎</button><button class="sm srf" aria-label="Search maju">▶︎▶︎</button>
   <button class="sm rv rev">REV</button><button class="sm sl slip">SLIP</button>
   <button class="sm brk">BRAKE</button><button class="sm spn">SPIN</button>
  </div>
@@ -1258,7 +1259,7 @@ const deckHTML=(L,N)=>`
 <div class="ged" role="dialog" aria-label="Pengatur beat grid deck ${N}">
  <div class="ge-h"><b>BEAT GRID</b><span class="ge-bpm">— BPM</span><i class="ge-mode">AUTO</i><button class="sm ge-x" aria-label="Tutup">✕</button></div>
  <div class="ge-r"><span>BPM</span><button class="sm" data-g="b-0.1">−0.1</button><button class="sm" data-g="b-0.01">−0.01</button><button class="sm" data-g="b+0.01">+0.01</button><button class="sm" data-g="b+0.1">+0.1</button><button class="sm" data-g="half">½</button><button class="sm" data-g="dbl">×2</button><button class="sm" data-g="tap">TAP</button></div>
- <div class="ge-r"><span>GESER</span><button class="sm" data-g="s-10">◀◀ 10ms</button><button class="sm" data-g="s-1">◀ 1ms</button><button class="sm" data-g="s+1">1ms ▶</button><button class="sm" data-g="s+10">10ms ▶▶</button></div>
+ <div class="ge-r"><span>GESER</span><button class="sm" data-g="s-10">◀︎◀︎ 10ms</button><button class="sm" data-g="s-1">◀︎ 1ms</button><button class="sm" data-g="s+1">1ms ▶︎</button><button class="sm" data-g="s+10">10ms ▶︎▶︎</button></div>
  <div class="ge-r"><button class="sm" data-g="one">Ketukan 1 di sini</button><button class="sm" data-g="here">Grid tepat di sini</button><button class="sm" data-g="auto">Kembali ke auto</button></div>
  <p class="ge-n">Lihat garis grid di waveform: garis merah = ketukan 1. Geser sampai garis tepat di awal kick.</p>
 </div>`;
@@ -1583,7 +1584,7 @@ uiKey(){const k=this.keyAt();this.$.key.textContent=k?k.cam+' '+k.name+(this.ks?
 keySync(){const o=decks[1-this.i];const a=this.key,b=o.keyAt();if(!a||!b)return toast('Kunci kedua deck harus terdeteksi dulu');
   const me=parseInt(a.cam),ot=parseInt(b.cam);let s0=(7*(ot-me))%12;s0=((s0%12)+12)%12;if(s0>6)s0-=12;
   const base=this.keylock?0:Math.round(12*Math.log2(this.curRate()));this.setKs(s0-base);toast('Key sync deck '+this.N+': '+this.keyAt().cam+' → cocok dengan '+b.cam)}
-/* MEMORY CUES and saved loops: unlimited per track, called with CALL ◀ ▶ */
+/* MEMORY CUES and saved loops: unlimited per track, called with CALL ◀︎ ▶︎ */
 memAdd(){const t=this.pos(),L=this.loop;let m;
   if(L.on&&L.e>L.s)m={t:L.s,s:L.s,e:L.e};else m={t:Math.max(0,this.quant?this.snap(t):t)};
   if(this.mem.some(x=>Math.abs(x.t-m.t)<.05&&!!x.e===!!m.e))return toast('Memory di titik ini sudah ada');
@@ -1665,7 +1666,7 @@ renderPads(){this.padEls.forEach((b,i)=>{let txt='',set=false,pc='#555';
     if(this.pm==='cue'){set=this.hot[i]!=null;txt=set?'ABCDEFGH'[i]:'·';pc=HC[i]}
     else if(this.pm==='loop'){txt=LOOPL[i];set=this.loop.on&&this.loop.auto===LOOPB[i];pc='#ffd23f'}
     else if(this.pm==='jump'){txt=(JMP[i]>0?'+':'−')+Math.abs(JMP[i]);pc='#9fd7ff'}
-    else if(this.pm==='mem'){txt=(PH()?['MEM','◀CALL','CALL▶','HAPUS','RELOOP','EXIT','A.CUE','CUE⇤']:['MEMORY','◀ CALL','CALL ▶','HAPUS','RELOOP','EXIT','AUTO CUE','CUE ⇤'])[i];pc='#ff5a4a';set=i===4?this.loop.e>this.loop.s:i===5?this.loop.on:i===6?!!cfg.autoCue:i<3?true:i===3?this.mem.length>0:true;if(i===0)txt=(PH()?'MEM ':'MEMORY (')+this.mem.length+(PH()?'':')')}
+    else if(this.pm==='mem'){txt=(PH()?['MEM','◀︎CALL','CALL▶︎','HAPUS','RELOOP','EXIT','A.CUE','CUE⇤']:['MEMORY','◀︎ CALL','CALL ▶︎','HAPUS','RELOOP','EXIT','AUTO CUE','CUE ⇤'])[i];pc='#ff5a4a';set=i===4?this.loop.e>this.loop.s:i===5?this.loop.on:i===6?!!cfg.autoCue:i<3?true:i===3?this.mem.length>0:true;if(i===0)txt=(PH()?'MEM ':'MEMORY (')+this.mem.length+(PH()?'':')')}
     else if(this.pm==='key'){txt=['−3','−2','−1','RESET','+1','+2','+3','KEY SYNC'][i];pc='#c28bff';set=i===3?this.ks===0:i===7?false:[-3,-2,-1,0,1,2,3][i]===this.ks;if(i===7)set=true}
     else if(this.pm==='stem'){const st=this.stem||[1,1,1,1],on=x=>st[x]>0;txt=(PH()?['VOC','DRUM','BASS','INST','ACAP','INSTR','BEAT','ALL']:['VOCAL','DRUMS','BASS','INST','SOLO V','NO VOC','SOLO D','RESET'])[i];pc=['#ff5ad1','#ffd23f','#2f7bff','#2fd56e','#ff5ad1','#2fd56e','#ffd23f','#c9ccd3'][i];
       set=i<4?on(i):i===4?on(0)&&!on(1)&&!on(2)&&!on(3):i===5?!on(0)&&on(1)&&on(2)&&on(3):i===6?!on(0)&&on(1)&&!on(2)&&!on(3):st.every(x=>x>0);if(this.stemSt==='busy'&&i<7)txt=i===0?(PH()?'…':'MENYIAPKAN…'):txt}
@@ -1791,7 +1792,7 @@ tick(now,fno){
     const o=decks[1-this.i],po=o.playing&&this.playing?this.phaseOff():null;
     if(po!=null){SS(this.$.phb,'display','block');SS(this.$.phb,'left',(50-po*100).toFixed(1)+'%');TX(this.$.fph,(po>0?'−':'+')+Math.round(Math.abs(po)*60000/this.bpmEff())+' ms');this.$.fph.classList.toggle('on',Math.abs(po)<.03)}
     else{SS(this.$.phb,'display','none');TX(this.$.fph,'')}
-    if(fno%6===0){const nm=this.nextMark(t),el=this.$.fcd;if(nm!=null&&el){const beats=Math.round((nm-t)/(60/this.bpm));el.textContent='⏭ '+Math.floor(beats/4)+'.'+(beats%4+1);el.classList.toggle('on',beats<=16)}else if(el)el.textContent=''}}
+    if(fno%6===0){const nm=this.nextMark(t),el=this.$.fcd;if(nm!=null&&el){const beats=Math.round((nm-t)/(60/this.bpm));el.textContent='⏭︎ '+Math.floor(beats/4)+'.'+(beats%4+1);el.classList.toggle('on',beats<=16)}else if(el)el.textContent=''}}
   if(fno%10===0)this.uiPlay();
   drawZoom(this);
 }
@@ -1982,7 +1983,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16j';const ERRLOG=[];
+const APPV='2026-12-16k';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
