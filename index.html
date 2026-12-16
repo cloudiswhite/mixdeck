@@ -283,6 +283,16 @@ body.ph:not([data-v=mix]) .fcol{flex:1;min-height:0}
 body.ph:not([data-v=mix]) .chf{height:auto;width:22px}
 body.ph:not([data-v=mix]) .mcen{min-height:0}
 body.ph:not([data-v=mix]) .mvus{flex:1;height:auto;min-height:0}
+/* phone deck/pad: CDJ-style single time readout (tap to switch TIME/REMAIN), slimmer fader caps, no master VU column */
+body.ph .s3{grid-template-columns:1fr 1fr 1.1fr}
+body.ph .s3 .tm:nth-child(1){display:none}
+body.ph .tme .s3 .tm:nth-child(1){display:flex}body.ph .tme .s3 .tm:nth-child(2){display:none}
+body.ph .tm{justify-content:space-between}
+body.ph:not([data-v=mix]) .fader.v i{left:-5px;right:-5px;height:22px;bottom:calc(var(--f,.5) * (100% - 22px))}
+body.ph:not([data-v=mix]) .mvus{display:none}
+body.ph:not([data-v=mix]) .mcen{justify-content:flex-end;padding-bottom:2px}
+body.ph:not([data-v=mix]) .mrow2 .mvu{height:5px;border-radius:3px}
+
 body.ph #mixer .knob.s{width:44px}body.ph #mixer .knob.s svg{width:30px;height:30px}
 body.ph .xfw{font-size:14px;gap:4px}body.ph .xfw .fader{height:32px}
 /* MIXER view: full DJM, strips laid out wide */
@@ -1595,6 +1605,7 @@ resizeLoop(f){this.lb=clamp(this.lb*f,1/32,64);if(this.loop.on){this.loop.e=this
 uiLoop(){this.$.lbv.textContent=lbTxt(this.lb);this.$.lon.classList.toggle('on',this.loop.on);this.$.lon.textContent=this.loop.on?'EXIT':this.loop.e>this.loop.s?'RELOOP':'LOOP';this.flag('flp',this.loop.on);this.renderPads()}
 ui(){
   const r=this.root,q=s=>r.querySelector(s),L=this.L,N=this.N;
+  q('.s3').addEventListener('click',()=>{if(document.body.classList.contains('ph'))r.classList.toggle('tme')});
   this.$={tt:q('.tt'),ta:q('.ta'),key:q('.key'),zw:q('.zw'),ovc:q('.ov canvas'),pl:q('.pl'),ph:q('.ph'),gh:q('.gh'),mk:q('.mk'),el:q('.el'),rm:q('.rm'),pv:q('.pv'),rgt:q('.rgt'),bpm:q('.bpm'),
     rng:q('.rng'),ply:q('.ply'),cue:q('.cue'),sync:q('.sync'),lbv:q('.lbv'),lon:q('.lon'),jog:q('.jog'),rg:q('.rg'),ind:q('.ind'),jm:q('.jm'),rev:q('.rev'),
     phs:[...r.querySelectorAll('.phase i')],phb:q('.phase b'),fph:q('.fph'),fcd:q('.fcd')};
