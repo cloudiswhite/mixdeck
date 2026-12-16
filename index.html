@@ -1322,8 +1322,9 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1,pS=t
     if(p<0){p=0;if(v<0&&!this.hand)v=0}
     if(!ws){const x=p*br,i=x|0;
     if(i<N-3){const f=x-i;l=H(a0,i,f);r=a1===a0?l:H(a1,i,f)}}
-    /* anti-alias low-pass that closes as the platter spins faster, like stylus/needle drag */
-    const av=v<0?-v:v,c=ws||av<=1.15?1:1.15/av;
+    /* anti-alias low-pass only where aliasing would start (cut-off ≈ 0.45·sr/speed). It used to close much earlier, which made
+       fast scratches dull; a CDJ's digital scratch stays crisp */
+    const av=v<0?-v:v,c=ws||av<=1.1?1:1-Math.exp(-2.83/av);
     f0+=(l-f0)*c;f1+=(f0-f1)*c;f2+=(r-f2)*c;f3+=(f2-f3)*c;
     /* tiny gain ramp near standstill removes DC clicks when the hand stops */
     const tg=av>.02?1:av/.02;vg+=(tg-vg)*.02;
@@ -1503,7 +1504,7 @@ applyColor(){if(!this.lp)return;const c=this.mx.color,a=Math.abs(c),T=ctx.curren
   }
   s(this.lp.frequency,lp);s(this.hp.frequency,hp);s(this.lp.Q,lq);s(this.hp.Q,hq);s(this.cDry.gain,cd);s(this.cWet.gain,cw);s(this.spS.gain,sp);s(this.dbS.gain,dbs);s(this.nG.gain,ng)}
 rate(){return 1+this.pitch*this.range}
-curRate(){return this.rate()*this.nudge*this.bendF}
+curRate(){return this.rate()*this.nudge*this.bendF*(this.pll||1)}
 bpmEff(){return this.bpm*this.rate()}
 dur(){if(this.buf)return this.buf.duration;const d=this.el.duration;return this.ld&&isFinite(d)?d:0}
 elRate(r){const n=performance.now(),go=()=>{this._rl=performance.now();try{this.el.playbackRate=r}catch(e){}};clearTimeout(this._rtm);if(n-(this._rl||0)>160)go();else this._rtm=setTimeout(go,160-(n-this._rl))}
@@ -1521,14 +1522,15 @@ vpos(){const now=FT||performance.now(),p=this.pos(),v=this._vp;
 /* engine-side position (what the audio thread is rendering now). Relative jumps (beat jump, sync phase fix) must start from here:
    pos() is what is heard, which trails the engine by the output latency, so jumping from it would land late by that much */
 epos(){const S=this.S;if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));return this.pos()}
-pos(){const S=this.S;if(S.on&&S.cr===S.rt&&S.ct>0){const h=heardT();if(h!=null)return Math.max(0,S.p+S.v*clamp(h-S.ct,-.5,.25))}
+pos(){const S=this.S;if(S.on&&S.cr===S.rt&&S.ct>0){const h=heardT();if(h!=null){if(S.sct!=null&&h<S.sct)return S.sp;const r=Math.max(0,S.p+S.v*clamp(h-S.ct,-.5,.25));return S.sct!=null&&h<S.sct+.1&&S.v>0&&r<S.sp?S.sp:r}}
+  if(S.on&&S.sct!=null&&S.cr!==S.rt){const h=heardT();if(h!=null&&h<S.sct)return S.sp}
   if(S.on)return Math.max(0,S.p+S.v*Math.min(.04,(performance.now()-(S.rt||0))/1000));if(this.bl)return this.blPos();const ct=this.el.currentTime,now=performance.now();
   if(ct!==this._ct){this._ct=ct;this._ts=now}
   return this.playing&&!this.el.paused?ct+Math.min(.25,(now-this._ts)/1000)*this.el.playbackRate:ct}
 seekEl(t){try{this.el.currentTime=t}catch(e){}this._ct=t;this._ts=performance.now()}
 seek(t,keep){t=clamp(t,0,Math.max(0,this.dur()-.05));
   if(this.loop.on&&!keep&&(t<this.loop.s-.01||t>=this.loop.e)){this.loop.on=false;this.slipA=null;this.uiLoop()}
-  if(this.S.on){this.S.p=t;this.S.rt=performance.now();this.ep({t:'p',p:t});return}
+  if(this.S.on){this.S.p=t;this.S.rt=performance.now();this.S.sp=t;this.S.sct=ctx.currentTime;this.ep({t:'p',p:t});return}
   if(this.bl){this.stopBL(true);this.seekEl(t);this.syncLoopEngine();if(!this.bl&&this.playing)this.el.play().catch(()=>{});return}
   this.seekEl(t)}
 snap(t){if(!this.bpm)return t;const bl=60/this.bpm;return this.grid+Math.round((t-this.grid)/bl)*bl}
@@ -1551,11 +1553,12 @@ slipEnd(){const g=this.ghost();this.slipA=null;return g}
 engStart(mode,v,tv,k){const S=this.S;if(!this.engG||!this.buf)return;this.hoTok++;if(!this.engHas)this.engBuf(true);
   if(S.on){S.mode=mode;this.ep({t:'mot',mode,v,tv,k});return}
   const p=this.pos();if(this.bl)this.stopBL(true);S.p=p;S.v=v??0;S.rt=performance.now();S.mode=mode;S.on=true;this.wasPlay=this.playing;
+  S.sp=p;S.sct=ctx.currentTime; /* until the first new audio reaches the speakers, the heard position is still the start point */
   this.ep({t:'start',p,v:v??0,tv,k,mode,kl:this.keylock});const t=ctx.currentTime;this.engG.gain.cancelScheduledValues(t);this.engG.gain.setValueAtTime(1,t);
   if(!this.el.paused)this.el.pause();this.elG.gain.cancelScheduledValues(t);this.elG.gain.setValueAtTime(0,t);
   if(this.engMode==='script'&&!this.spOn){this.spOn=true;try{this.eng.connect(this.engG)}catch(e){}}}
 /* resume=true: keep playing. The platter engine keeps playing (seamless, like a CDJ without MT); only when Master Tempo needs pitch-preserving playback does it hand over to the media element with a crossfade. */
-engStop(resume,force){const S=this.S;if(!S.on)return;let p=this.pos();const g=this.slipA?this.slipEnd():null;if(g!=null)p=g;p=clamp(p,0,Math.max(0,this.dur()-.05));
+engStop(resume,force){const S=this.S;if(!S.on)return;let p=resume&&this.playing&&!force&&this.engCanPlay()?this.epos():this.pos();const g=this.slipA?this.slipEnd():null;if(g!=null)p=g;p=clamp(p,0,Math.max(0,this.dur()-.05));
   if(resume&&this.playing&&!force&&this.engCanPlay()){S.mode='play';S.p=p;S.rt=performance.now();this.ep(g!=null?[{t:'p',p},{t:'mot',mode:'play',v:this.curRate(),tv:this.curRate(),k:.004}]:{t:'mot',mode:'play',tv:this.curRate(),k:.002});this.syncLoopEngine();return}
   S.on=false;S.mode=null;this.seekEl(p);const t=ctx.currentTime;
   if(resume&&this.playing){this.el.play().catch(()=>{});const tok=++this.hoTok;
@@ -1816,6 +1819,14 @@ tick(now,fno){
   if(S.on&&S.mode==='srch'&&(S.p<=0||S.p>=this.dur()-.1)&&!this._se){this._se=1;this.ep({t:'mot',tv:0})}if(S.mode!=='srch')this._se=0;
   /* tempo master: follow the other deck only while it is playing, and when both play, the one that started first leads.
      So loading (or cueing) a new track on the other deck never drags the tempo of the deck that is on air */
+  /* beat sync keeps following the master's grid: small phase errors are pulled in by a gentle tempo nudge (inaudible),
+     big ones (> 60 ms) are fixed once with a jump */
+  {let pl=1;const o=decks[1-this.i];
+   if(this.sync&&this.playing&&o.playing&&this.bpm&&o.bpm&&!this.jg&&!this.rev&&(!this.S.on||this.S.mode==='play')&&(this.pst||0)>(o.pst||0)&&now-(this.pst||0)>400){
+     const d=this.phaseOff();if(d!=null){const e=d*60/this.bpmEff();
+       if(Math.abs(e)>.06){if(now-(this._pj||0)>1500){this._pj=now;this.seek(this.epos()+d*60/this.bpm,true)}}
+       else if(Math.abs(e)>.002)pl=1+clamp(e*1.5,-.025,.025)}}
+   if(Math.abs(pl-(this.pll||1))>.0004||(pl===1&&this.pll!==1&&this.pll!=null)){this.pll=pl;this.applyRate()}}
   if(this.sync&&this.bpm){const o=decks[1-this.i];if(o.bpm&&o.playing&&!(this.playing&&(this.pst||0)<(o.pst||0))){const tp=(o.bpmEff()/this.bpm-1)/this.range;if(Math.abs(tp)<=1&&Math.abs(tp-this.pitch)>1e-4)this.setPitch(tp)}}
   if(fno%15===0&&ctx&&X.color==='dub'&&Math.abs(this.mx.color)>.02)this.applyColor();
   const d=this.dur(),f=t/d;
@@ -2019,7 +2030,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16n';const ERRLOG=[];
+const APPV='2026-12-16o';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
