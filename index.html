@@ -1718,8 +1718,8 @@ ui(){
   attachJog(this.$.jog,{down:r=>this.jogDown(r),move:(hd,hv,om)=>this.jogMove(hd,hv,om),up:()=>this.jogUp()});
   this.renderPads();this.uiPitch();this.uiLoop();this.uiPlay();
 }
-jogDown(ring){if(!this.dec())return false;ensure();if(this.jg||this.busy()&&!['scr','rel','fling'].includes(this.S.mode))return false;
-  const scratch=!ring&&(this.vinyl||!this.playing);this.jg={scratch};this.$.jog.classList.add('act');
+jogDown(ring,force){if(!this.dec())return false;ensure();if(this.jg||this.busy()&&!['scr','rel','fling'].includes(this.S.mode))return false;
+  const scratch=!ring&&(force||this.vinyl||!this.playing);this.jg={scratch};this.$.jog.classList.add('act');
   if(scratch){if(this.playing)this.slipBegin();this.engStart('scr',this.S.on?undefined:(this.playing?this.curRate():0),0,.01);this.ep({t:'touch'})}return true}
 jogMove(hd,hv,om){const j=this.jg;if(!j)return;
   if(j.scratch){this.ep({t:'hand',hd,hv});j.hv=hv;j.mt=performance.now()}
@@ -1842,6 +1842,19 @@ function drawWave(){const cv=$('#wvc');if(!cv.offsetParent)return;const W=cv.wid
   g.fillStyle='#1b1e24';g.fillRect(0,h,W,gap);g.fillStyle='#ff3b3b';g.fillRect(W/2-r,0,2*r,H)}
 const setZoom=z=>{zoomSec=clamp(z,1.5,32);LS.set('zoom',zoomSec)};
 $('#zIn').addEventListener('click',()=>setZoom(zoomSec/1.4));$('#zOut').addEventListener('click',()=>setZoom(zoomSec*1.4));
+/* drag a lane of the combined waveform to move that deck back/forward: the track sticks to the finger (scratch engine,
+   same as touching the platter in VINYL mode); on release a playing deck carries on from the new spot */
+{const cv=$('#wvc');let w=null;cv.style.touchAction='none';cv.style.cursor='grab';
+  cv.addEventListener('pointerdown',e=>{if(w||e.button>0)return;const b=cv.getBoundingClientRect(),i=(e.clientY-b.top)>b.height/2?1:0,d=decks[i];
+    if(!d.peaks||!d.jogDown(false,true))return;e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}cv.style.cursor='grabbing';
+    w={id:e.pointerId,d,x:e.clientX,t:e.timeStamp,hd:0,hv:0,sx:cv.width/b.width}});
+  cv.addEventListener('pointermove',e=>{if(!w||e.pointerId!==w.id)return;const d=w.d,k=zoomSec*d.rate()/cv.width;
+    const evs=e.getCoalescedEvents&&e.getCoalescedEvents().length?e.getCoalescedEvents():[e];
+    for(const ev of evs){const hd=-(ev.clientX-w.x)*w.sx*k,dt=Math.max(.002,(ev.timeStamp-w.t)/1000);w.t=ev.timeStamp;
+      w.hv+=(clamp((hd-w.hd)/dt,-24,24)-w.hv)*Math.min(1,dt/.012);w.hd=hd}
+    d.jogMove(w.hd,w.hv,0)});
+  const end=e=>{if(!w||e.pointerId!==w.id)return;const d=w.d;w=null;cv.style.cursor='grab';if(d.jg)d.jg.mt=0;d.jogUp()};
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end)}
 $('#wvc').addEventListener('wheel',e=>{e.preventDefault();setZoom(zoomSec*Math.pow(1.0015,e.deltaY))},{passive:false});
 
 /* ---------- sampler ---------- */
@@ -1935,7 +1948,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16g';const ERRLOG=[];
+const APPV='2026-12-16h';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
