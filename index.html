@@ -898,8 +898,8 @@ function anaCore(low,mid,high,mono,SR){
   return{v:3,bands,PR,bpm,grid,key};
 }
 let AW=null;const awJobs=new Map();let awId=0;
-/* ---------- STEM separation (DSP): HPSS + mid/side, stored as per-band masks ---------- */
-function stemCore(L,R,sr){const N=2048,H=512,K=N/2+1,len=L.length,F=Math.max(1,Math.floor((len-N)/H)+1),nb=64,ed=new Float32Array(nb+1);
+/* ---------- STEM separation (DSP): HPSS (17-frame / 17-bin medians) + mid/side centre, sharpened masks in 128 bands ---------- */
+function stemCore(L,R,sr){const N=2048,H=512,K=N/2+1,len=L.length,F=Math.max(1,Math.floor((len-N)/H)+1),nb=128,ed=new Float32Array(nb+1);
   for(let b=1;b<=nb;b++)ed[b]=Math.max(30*Math.pow((sr/2)/30,b/nb),b*sr/N*1.5);
   const bOf=new Uint8Array(K);for(let k=0;k<K;k++){const f=k*sr/N;let b=0;while(b<nb-1&&f>=ed[b+1])b++;bOf[k]=b}
   let lg=0;while((1<<lg)<N)lg++;const rv=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);rv[i]=r}
@@ -907,7 +907,7 @@ function stemCore(L,R,sr){const N=2048,H=512,K=N/2+1,len=L.length,F=Math.max(1,M
   const fft=(re,im)=>{for(let i=0;i<N;i++){const j=rv[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
     for(let sz=2;sz<=N;sz<<=1){const h=sz>>1,st=N/sz;for(let i=0;i<N;i+=sz)for(let j=0,k=0;j<h;j++,k+=st){const a=i+j,b=a+h,c=C[k],s=-S[k],tr=re[b]*c-im[b]*s,ti=re[b]*s+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}};
   const w=new Float32Array(N);for(let i=0;i<N;i++)w[i]=.5-.5*Math.cos(2*Math.PI*i/N);
-  const TM=9,hT=4,RM=new Float32Array(TM*K),RS=new Float32Array(TM*K),re=new Float32Array(N),im=new Float32Array(N),tmp=new Float32Array(9),hm=new Float32Array(K);
+  const TM=17,hT=TM>>1,RM=new Float32Array(TM*K),RS=new Float32Array(TM*K),re=new Float32Array(N),im=new Float32Array(N),tmp=new Float32Array(64),hm=new Float32Array(K);
   const out=new Uint8Array(F*nb*3),acc=new Float64Array(nb*4);
   const med=(n)=>{for(let i=1;i<n;i++){const v=tmp[i];let j=i-1;while(j>=0&&tmp[j]>v){tmp[j+1]=tmp[j];j--}tmp[j+1]=v}return tmp[n>>1]};
   const frame=(t)=>{const o=t*H,sl=(t%TM)*K;for(let i=0;i<N;i++){const a=o+i<len?L[o+i]:0,b=o+i<len?R[o+i]:0;re[i]=(a+b)*.5*w[i];im[i]=(a-b)*.5*w[i]}fft(re,im);
@@ -915,13 +915,13 @@ function stemCore(L,R,sr){const N=2048,H=512,K=N/2+1,len=L.length,F=Math.max(1,M
   for(let t=0;t<F+hT;t++){if(t<F)frame(t);const c=t-hT;if(c<0)continue;const a0=Math.max(0,c-hT),a1=Math.min(F-1,c+hT),cs=(c%TM)*K;
     for(let k=0;k<K;k++){let n=0;for(let q=a0;q<=a1;q++)tmp[n++]=RM[(q%TM)*K+k];hm[k]=med(n)}
     acc.fill(0);
-    for(let k=0;k<K;k++){let n=0;for(let q=Math.max(0,k-4);q<=Math.min(K-1,k+4);q++)tmp[n++]=RM[cs+q];const P=med(n),Hh=hm[k],mm=RM[cs+k],ms=RS[cs+k];
+    for(let k=0;k<K;k++){let n=0;const hf=8;for(let q=Math.max(0,k-hf);q<=Math.min(K-1,k+hf);q++)tmp[n++]=RM[cs+q];const P=med(n),Hh=hm[k],mm=RM[cs+k],ms=RS[cs+k];
       const mp=P*P/(Hh*Hh+P*P+1e-12),mh=1-mp,f=k*sr/N;
-      const bw=f<110?1:f<190?(190-f)/80:0,cen=Math.max(0,1-2*ms/(mm+1e-9)),vw=f<100?0:f<190?(f-100)/90:f<7000?1:f<10000?(10000-f)/3000:0;
+      const bw=f<110?1:f<190?(190-f)/80:0,cen=Math.max(0,1-(1.5)*ms/(mm+1e-9)),vw=f<100?0:f<190?(f-100)/90:f<7000?1:f<10000?(10000-f)/3000:0;
       const bass=mh*bw,voc=mh*(1-bw)*vw*cen*cen,e=mm*mm+ms*ms,b4=bOf[k]*4;
       acc[b4]+=e*voc;acc[b4+1]+=e*mp;acc[b4+2]+=e*bass;acc[b4+3]+=e}
-    for(let b=0;b<nb;b++){const e=acc[b*4+3]+1e-12,o=(c*nb+b)*3;out[o]=Math.round(255*acc[b*4]/e);out[o+1]=Math.round(255*acc[b*4+1]/e);out[o+2]=Math.round(255*acc[b*4+2]/e)}}
-  return{v:1,m:out,F,nb,fps:sr/H,t0:N/2/sr,ed}}
+    const P=1.6;for(let b=0;b<nb;b++){const e=acc[b*4+3]+1e-12,o=(c*nb+b)*3;let v=acc[b*4]/e,d=acc[b*4+1]/e,ba=acc[b*4+2]/e,i=Math.max(0,1-v-d-ba);v=Math.pow(v,P);d=Math.pow(d,P);ba=Math.pow(ba,P);i=Math.pow(i,P);const s=v+d+ba+i+1e-9;out[o]=Math.round(255*v/s);out[o+1]=Math.round(255*d/s);out[o+2]=Math.round(255*ba/s)}}
+  return{v:2,m:out,F,nb,fps:sr/H,t0:N/2/sr,ed}}
 let SW=null;const swJobs=new Map();
 function stemWorker(){if(SW!==null)return SW;
   try{const u=URL.createObjectURL(new Blob([stemCore.toString()+'\nonmessage=e=>{const d=e.data,r=stemCore(d.l,d.r,d.sr);postMessage({id:d.id,r},[r.m.buffer])}'],{type:'application/javascript'}));
@@ -932,7 +932,7 @@ async function stemAnalyze(buf){const SR=22050,oc=new OfflineAudioContext(2,Math
   const w=stemWorker();if(!w)return stemCore(l,rr,SR);
   return new Promise(res=>{const id=++awId;swJobs.set(id,res);w.postMessage({id,l,r:rr,sr:SR},[l.buffer,rr.buffer])})}
 const stemCache=new Map();
-function getStems(tr,buf){const k='stem|'+tkey(tr);if(stemCache.has(k))return stemCache.get(k);
+function getStems(tr,buf){const k='stem3|'+tkey(tr);if(stemCache.has(k))return stemCache.get(k);
   const P=(async()=>{let r=await IDB.get(k);if(r&&r.m)return r;r=await stemAnalyze(buf);if(r)IDB.set(k,r);return r})().catch(()=>null);
   stemCache.set(k,P);P.then(r=>{if(!r)stemCache.delete(k)});return P}
 
@@ -1194,12 +1194,12 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1,pS=t
     o0[k]=f1*vg;o1[k]=f3*vg}
   this.p=p;this.v=v;this.f0=f0;this.f1=f1;this.f2=f2;this.f3=f3;this.vg=vg;
   if(this.sm||this.sMix>0)this.stRun(o0,o1,pS,p)};
-VCore.prototype.stInit=function(){const N=this.sr>60000?2048:1024,H=N/4;this.sN=N;this.sH=H;this.sw=new Float32Array(N);for(let i=0;i<N;i++)this.sw[i]=Math.sqrt(.5-.5*Math.cos(2*Math.PI*i/N));
+VCore.prototype.stInit=function(){const N=this.sr>60000?4096:2048,H=N/4;this.sN=N;this.sH=H;this.sw=new Float32Array(N);for(let i=0;i<N;i++)this.sw[i]=Math.sqrt(.5-.5*Math.cos(2*Math.PI*i/N));
   this.sIL=new Float32Array(N);this.sIR=new Float32Array(N);this.sP=new Float32Array(N);this.sAL=new Float32Array(N);this.sAR=new Float32Array(N);this.sQL=new Float32Array(H);this.sQR=new Float32Array(H);
   this.sre=new Float32Array(N);this.sim=new Float32Array(N);this.sc=0;this.sLv=[1,1,1,1];if(!this.sTg)this.sTg=[1,1,1,1];this.sMix=0;this.sWarm=0;
   let lg=0;while((1<<lg)<N)lg++;this.sRev=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);this.sRev[i]=r}
   this.sCos=new Float32Array(N/2);this.sSin=new Float32Array(N/2);for(let i=0;i<N/2;i++){this.sCos[i]=Math.cos(2*Math.PI*i/N);this.sSin[i]=Math.sin(2*Math.PI*i/N)}
-  this.sGb=new Float32Array(128);if(this.sm)this.stBands()};
+  this.sGb=new Float32Array(256);if(this.sm)this.stBands()};
 VCore.prototype.stBands=function(){const sm=this.sm,N=this.sN,K=N/2+1,nb=sm.nb,ed=sm.ed;this.sBi=new Uint8Array(K);this.sBf=new Float32Array(K);
   for(let k=0;k<K;k++){const f=k*this.sr/N;let b=0;while(b<nb-1&&f>=ed[b+1])b++;const lo=ed[b],hi=b<nb-1?ed[b+1]:ed[nb];let fr=(f-lo)/(hi-lo+1e-9)-.5;
     if(fr<0&&b>0){this.sBi[k]=b-1;this.sBf[k]=1+fr}else if(fr>=0&&b<nb-1){this.sBi[k]=b;this.sBf[k]=fr}else{this.sBi[k]=b;this.sBf[k]=0}}};
