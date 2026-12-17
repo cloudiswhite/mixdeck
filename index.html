@@ -727,6 +727,10 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <label>EQ<select id="cEq"><option value="iso">Isolator (putar habis = band mati)</option><option value="eq">EQ (-26 dB sampai +6 dB)</option></select></label>
   <label>Kurva fader channel<select id="cFc"><option value="smooth">Halus</option><option value="linear">Linear</option><option value="sharp">Tajam (cepat penuh)</option></select></label>
   <label>Level MIC<input type="range" id="cMic" min="0" max="1" step="0.01"></label>
+  <h3>Output (speaker &amp; headphone)</h3>
+  <label>Output MASTER (speaker)<select id="cOutM"><option value="">Bawaan sistem</option></select></label>
+  <label>Output HEADPHONE (CUE)<select id="cOutH"><option value="">Mati</option></select></label>
+  <p class="note" id="outNote">Pilih perangkat untuk speaker dan headphone. Controller DJ dengan sound card 4 channel (misalnya DDJ-FLX4, Mixtrack Pro FX): pilih controller sebagai MASTER, lalu headphone "Channel 3-4" agar tanpa jeda. Headphone di perangkat lain (misalnya jack laptop atau USB/Bluetooth) bisa sedikit terlambat dibanding speaker. Tombol CUE tiap deck dan knob CUE MIX mengatur isi headphone. Nama perangkat baru muncul setelah izin: <a href="#" id="outPerm">tampilkan nama perangkat</a>. Hanya Chrome/Edge di laptop/PC.</p>
   <label>Booth out (output kedua)<select id="cBooth"><option value="">Mati</option></select></label>
   <label>Level booth<input type="range" id="cBoothL" min="0" max="1" step="0.01"></label>
   <h3>Analisis</h3>
@@ -820,7 +824,7 @@ const fmt=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+
 const fmt2=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=Math.floor(s-m*60);return m+':'+(r<10?'0':'')+r};
 const db=x=>Math.pow(10,x/20);
 let tT;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2600)};
-const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,micLvl:.7,bpr:'auto',perf:'auto',stemAI:'off'},LS.get('cfg',{}));
+const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,outMain:'',outHp:'',micLvl:.7,bpr:'auto',perf:'auto',stemAI:'off'},LS.get('cfg',{}));
 /* BPM range (like rekordbox/Serato): fold the detected tempo by x2 / x1/2 into the chosen range; the grid stays valid */
 function bpmR(b){if(!b||!cfg.bpr||cfg.bpr==='auto')return b;const [lo,hi]=cfg.bpr.split('-').map(Number);let k=0;while(b<lo&&k++<4)b*=2;while(b>hi&&k++<8)b/=2;return Math.round(b*100)/100}
 
@@ -1266,10 +1270,10 @@ function ensure(){
   M.rec=ctx.createMediaStreamDestination?ctx.createMediaStreamDestination():null;
   M.monoM=mono();M.monoH=mono();M.merge=ctx.createChannelMerger(2);M.hpCue=g();M.hpMain=g();M.hpLvl=g();
   M.monoM.connect(M.merge,0,1);M.cue.connect(M.hpCue);M.hpCue.connect(M.hpLvl);M.hpMain.connect(M.hpLvl);M.hpLvl.connect(M.monoH);M.monoH.connect(M.merge,0,0);
-  M.mic=g();M.mic.gain.value=0;M.mic.connect(M.pre);M.boothG=g();M.boothG.gain.value=cfg.boothLvl;M.out.connect(M.boothG);
+  M.mic=g();M.mic.gain.value=0;M.mic.connect(M.pre);M.boothG=g();M.boothG.gain.value=cfg.boothLvl;
   limRoute();route();decks.forEach(d=>d.build());BF.build();applyMaster();applyXF();makeSamples();vwLoad().then(limUp,()=>{});
   if(ctx.state!=='running')ctx.resume().catch(()=>{});keepAlive();
-  updStat();if(cfg.booth)setTimeout(boothApply,0);return ctx;
+  updStat();if(cfg.booth)setTimeout(boothApply,0);if(cfg.outMain||cfg.outHp)setTimeout(()=>outApply(true),0);return ctx;
 }
 /* MIC channel (DJM): microphone into the master, with level; use headphones to avoid feedback */
 let micSt=null;async function micToggle(on){ensure();const b=$('#bMic');
@@ -1284,22 +1288,50 @@ let boothEl=null;async function boothApply(){if(!ctx)return;const id=cfg.booth;
   if(!boothEl.setSinkId)return toast('Browser ini tidak bisa memilih output kedua. Pakai Chrome atau Edge di laptop.');
   try{boothEl.srcObject=M.boothDest.stream;await boothEl.setSinkId(id);await boothEl.play();toast('Booth out aktif')}catch(e){toast('Output booth gagal dibuka')}}
 async function listOutputs(){const sel=$('#cBooth');if(!sel||!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices)return;
-  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput'&&d.deviceId!=='default');
-    sel.innerHTML='<option value="">Mati</option>'+ds.map((d,i)=>'<option value="'+esc(d.deviceId)+'">'+esc(d.label||'Output '+(i+1))+'</option>').join('');sel.value=cfg.booth||''}catch(e){}}
+  try{const ds=OUTS=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput'&&d.deviceId!=='default'&&d.deviceId!=='communications');
+    const opts=ds.map((d,i)=>'<option value="'+esc(d.deviceId)+'">'+esc(d.label||'Output '+(i+1))+'</option>').join('');
+    const keep=(el,v,first)=>{el.innerHTML=first+opts;if(v&&!el.querySelector('option[value="'+CSS.escape(v)+'"]'))el.insertAdjacentHTML('beforeend','<option value="'+esc(v)+'">Perangkat tersimpan (tidak terpasang)</option>');el.value=v||''};
+    keep(sel,cfg.booth,'<option value="">Mati</option>');keep($('#cOutM'),cfg.outMain,'<option value="">Bawaan sistem</option>');
+    const mc=ctx?ctx.destination.maxChannelCount:2;
+    keep($('#cOutH'),cfg.outHp==='ch34'?'':cfg.outHp,'<option value="">Mati</option><option value="ch34">Channel 3-4 output master (controller 4 channel'+(ctx?mc>=4?', tersedia':', master sekarang '+mc+' ch':'')+')</option>');if(cfg.outHp==='ch34')$('#cOutH').value='ch34'}catch(e){}}
 function limUp(){if(M.limW||!ctx)return;try{
   const mk=()=>{const n=new AudioWorkletNode(ctx,'mlim',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers'});n.reduction=0;
     n.port.onmessage=e=>{n.reduction=20*Math.log10(Math.max(1e-6,e.data))};return n};
   const old=M.lim;M.limW=mk();M.lim=M.limW;M.lim.connect(M.out);limRoute();try{old.disconnect()}catch(e){}
   /* headphone (split cue) path gets its own limiter: cue level goes up to +3 dB */
-  M.hpLim=mk();M.hpLim.port.postMessage({c:.966});M.hpLvl.disconnect();M.hpLvl.connect(M.hpLim);M.hpLim.connect(M.monoH)}catch(e){}}
+  M.hpLim=mk();M.hpLim.port.postMessage({c:.966});M.hpLvl.disconnect();M.hpLvl.connect(M.hpLim);route()}catch(e){}}
 /* the worklet limiter always stays in the path: 'off' only raises its ceiling to -0.3 dBFS (pure clip protection) */
 function limRoute(){if(!ctx)return;try{M.vol.disconnect()}catch(e){}if(M.limW){M.limW.port.postMessage({c:cfg.lim?.891:.966});M.vol.connect(M.limW)}else M.vol.connect(cfg.lim?M.lim:M.out)}
+/* MULTI OUTPUT. Master goes to the chosen device (AudioContext.setSinkId). Headphone = stereo CUE mix
+   (CUE buttons + CUE MIX knob + HP level + its own limiter) either on channels 3-4 of the same 4-channel
+   sound card (DJ controllers: no extra delay) or on a second device through a MediaStream + <audio>.setSinkId. */
+const hpOn=()=>!!cfg.outHp;
+const four=()=>cfg.outHp==='ch34'&&ctx&&ctx.destination.maxChannelCount>=4;
 function route(){
-  if(!ctx)return;
-  try{M.out.disconnect()}catch(e){}try{M.merge.disconnect()}catch(e){}
-  M.out.connect(M.spl);if(M.rec)M.out.connect(M.rec);if(rec&&rec.sp)M.out.connect(rec.sp);
-  if(X.split){M.out.connect(M.monoM);M.out.connect(M.hpMain);M.merge.connect(ctx.destination)}else M.out.connect(ctx.destination);
+  if(!ctx)return;const D=ctx.destination,hp=M.hpLim||M.hpLvl,q=four();
+  [M.out,M.merge,hp,M.s4m,M.s4h,M.m4].forEach(n=>{if(n)try{n.disconnect()}catch(e){}});
+  hp.connect(M.monoH);
+  M.out.connect(M.spl);if(M.rec)M.out.connect(M.rec);if(rec&&rec.sp)M.out.connect(rec.sp);if(M.boothG)M.out.connect(M.boothG);
+  if(X.split||hpOn())M.out.connect(M.hpMain);
+  try{if(q){D.channelCount=4;D.channelCountMode='explicit';D.channelInterpretation='discrete'}else if(D.channelCount!==2){D.channelCount=2;D.channelCountMode='explicit';D.channelInterpretation='speakers'}}catch(e){}
+  if(q){if(!M.m4){M.m4=ctx.createChannelMerger(4);M.s4m=ctx.createChannelSplitter(2);M.s4h=ctx.createChannelSplitter(2)}
+    M.out.connect(M.s4m);M.s4m.connect(M.m4,0,0);M.s4m.connect(M.m4,1,1);hp.connect(M.s4h);M.s4h.connect(M.m4,0,2);M.s4h.connect(M.m4,1,3);M.m4.connect(D)}
+  else if(X.split){M.out.connect(M.monoM);M.merge.connect(D)}else M.out.connect(D);
+  if(hpOn()&&!q&&cfg.outHp!=='ch34'){if(!M.hpDest)M.hpDest=ctx.createMediaStreamDestination();hp.connect(M.hpDest)}
 }
+let hpEl=null;
+async function outApply(quiet){if(!ctx)return;let ok=true;
+  if(ctx.setSinkId){try{const want=cfg.outMain||'';if((ctx.sinkId||'')!==want)await ctx.setSinkId(want)}catch(e){ok=false;if(!quiet)toast('Output master gagal dibuka, memakai bawaan sistem')}}
+  else if(cfg.outMain&&!quiet)toast('Browser ini belum bisa memilih output master. Pakai Chrome/Edge terbaru.');
+  route();
+  const dev=hpOn()&&cfg.outHp!=='ch34';
+  if(cfg.outHp==='ch34'&&!four()&&!quiet)toast('Output master ini hanya 2 channel. Pilih controller/sound card 4 channel sebagai MASTER.');
+  if(!dev){if(hpEl){hpEl.pause();hpEl.srcObject=null}}
+  else{if(!hpEl){hpEl=new Audio();hpEl.autoplay=true}
+    if(!hpEl.setSinkId){if(!quiet)toast('Browser ini tidak bisa memilih output headphone. Pakai Chrome atau Edge di laptop.');}
+    else try{hpEl.srcObject=M.hpDest.stream;await hpEl.setSinkId(cfg.outHp);await hpEl.play()}catch(e){ok=false;if(!quiet)toast('Output headphone gagal dibuka')}}
+  if(!quiet&&ok)toast('Output: master → '+outName(cfg.outMain,'bawaan sistem')+(hpOn()?' · headphone → '+(cfg.outHp==='ch34'?'channel 3-4':outName(cfg.outHp,'?')):''));updStat()}
+let OUTS=[];const outName=(id,d)=>{const o=OUTS.find(x=>x.deviceId===id);return id?o&&o.label||'perangkat terpilih':d};
 const FCURVE={smooth:f=>Math.pow(f,1.6),linear:f=>f,sharp:f=>f<=0?0:Math.min(1,1-Math.pow(1-f,4))};
 function applyMaster(){if(!ctx)return;const t=ctx.currentTime;
   M.vol.gain.setTargetAtTime(X.master*X.master*1.3,t,.02);
@@ -1312,7 +1344,7 @@ const unlock=()=>{if(!document.body.classList.contains('remote'))ensure()};
 ['pointerup','touchend','click','keydown'].forEach(n=>document.addEventListener(n,unlock,true));
 function updStat(){const s=$('#stat');if(!ctx){return}
   const ol=ctx.outputLatency||0,bl=ctx.baseLatency||0;
-  s.textContent='Aktif: '+ctx.sampleRate+' Hz · pipeline 32-bit float · latensi ±'+Math.round((ol+bl)*1000)+' ms · limiter '+(cfg.lim?'on (-1 dBFS)':'pengaman (-0.3 dBFS)')+' · rekam '+({wav24:'WAV 24-bit',wav32:'WAV 32-bit float',webm:'terkompresi'})[cfg.rec]}
+  s.textContent='Aktif: '+ctx.sampleRate+' Hz · pipeline 32-bit float · latensi ±'+Math.round((ol+bl)*1000)+' ms · limiter '+(cfg.lim?'on (-1 dBFS)':'pengaman (-0.3 dBFS)')+' · rekam '+({wav24:'WAV 24-bit',wav32:'WAV 32-bit float',webm:'terkompresi'})[cfg.rec];s.textContent+=' · master → '+outName(cfg.outMain,'bawaan')+(hpOn()?' · headphone → '+(cfg.outHp==='ch34'?(four()?'ch 3-4':'ch 3-4 (tidak tersedia)'):outName(cfg.outHp,'?')):'')}
 
 /* ---------- Beat FX ---------- */
 const BEATS=[1/16,1/8,1/4,1/2,3/4,1,2,4,8,16,32],BEATL=['1/16','1/8','1/4','1/2','3/4','1','2','4','8','16','32'];
@@ -2464,7 +2496,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17h';const ERRLOG=[];
+const APPV='2026-12-17i';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
@@ -2697,6 +2729,9 @@ $('#cFc').addEventListener('change',()=>{cfg.fcurve=$('#cFc').value;cfgSave();de
 $('#cMic').addEventListener('input',()=>{cfg.micLvl=+$('#cMic').value;cfgSave();if(ctx&&X.mic)M.mic.gain.setTargetAtTime(cfg.micLvl*1.4,ctx.currentTime,.02)});
 $('#cBoothL').addEventListener('input',()=>{cfg.boothLvl=+$('#cBoothL').value;cfgSave();if(ctx)M.boothG.gain.setTargetAtTime(cfg.boothLvl,ctx.currentTime,.02)});
 $('#cBooth').addEventListener('change',()=>{cfg.booth=$('#cBooth').value;cfgSave();boothApply()});$('#cBooth').addEventListener('focus',listOutputs);
+['#cOutM','#cOutH'].forEach(k=>{$(k).addEventListener('focus',listOutputs);$(k).addEventListener('change',()=>{ensure();cfg.outMain=$('#cOutM').value;cfg.outHp=$('#cOutH').value;cfgSave();outApply(false).then(listOutputs)})});
+$('#outPerm').addEventListener('click',async e=>{e.preventDefault();try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop())}catch(x){toast('Izin ditolak: nama perangkat tidak bisa ditampilkan')}listOutputs()});
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)navigator.mediaDevices.addEventListener('devicechange',()=>{listOutputs();if(ctx&&(cfg.outMain||cfg.outHp))setTimeout(()=>outApply(true),500)});
 $('#cSpr').addEventListener('change',()=>{cfg.spr=+$('#cSpr').value;cfgSave()});
 $('#cPerf').value=cfg.perf||'auto';$('#cPerf').addEventListener('change',()=>{cfg.perf=$('#cPerf').value;cfgSave();qsInit();toast('Kualitas proses: '+$('#cPerf').selectedOptions[0].textContent)});qsInit();
 $('#cStemAI').value=aiCan()&&cfg.stemAI==='on'?'on':'off';$('#cStemAI').addEventListener('change',()=>{const v=$('#cStemAI').value;
@@ -2705,7 +2740,7 @@ $('#cStemAI').value=aiCan()&&cfg.stemAI==='on'?'on':'off';$('#cStemAI').addEvent
 $('#cBpr').value=cfg.bpr||'auto';$('#cBpr').addEventListener('change',()=>{cfg.bpr=$('#cBpr').value;cfgSave();
   decks.forEach(d=>{const a=d.track&&d.track.ana;if(a&&!d.gm&&a.bpm){d.bpm=bpmR(a.bpm);d.uiPitch();d.uiGrid();d.drawMarks()}});renderLib();toast('Rentang BPM: '+$('#cBpr').selectedOptions[0].textContent)});
 $('#cRel').value=cfg.rel;$('#cRel').addEventListener('change',()=>{cfg.rel=$('#cRel').value;LS.set('cfg',cfg)});$('#cSr').value=cfg.sr;$('#cLat').value=cfg.lat;$('#cLim').checked=cfg.lim;$('#cRec').value=cfg.rec;
-$('#bSet').addEventListener('click',()=>{updStat();openLayer('setl')});
+$('#bSet').addEventListener('click',()=>{updStat();listOutputs();openLayer('setl')});
 $('#cLim').addEventListener('change',e=>{cfg.lim=e.target.checked;LS.set('cfg',cfg);limRoute();updStat()});
 $('#cRec').addEventListener('change',e=>{cfg.rec=e.target.value;LS.set('cfg',cfg);updStat()});
 $('#cApply').addEventListener('click',()=>{cfg.sr=$('#cSr').value;cfg.lat=$('#cLat').value;LS.set('cfg',cfg);if(decks.some(d=>d.playing)){toast('Pause kedua deck dulu');return}location.reload()});
@@ -2829,7 +2864,7 @@ decks.push(new Deck(0),new Deck(1));
 ['A','B'].forEach((L,i)=>{const d=decks[i];
   const k=(id,key)=>knob($('[data-mid='+id+L+']'),{min:-1,max:1,def:0,val:0,bip:true,on:v=>{d.mx[key]=v;if(key==='color')d.applyColor();else d.applyMx()}});
   k('trim','trim');k('hi','hi');k('mid','mid');k('lo','lo');k('color','color');
-  const cb=$('[data-mid=pfl'+L+']');btn(cb,()=>{d.mx.cue=!d.mx.cue;cb.classList.toggle('on',d.mx.cue);d.applyMx();if(d.mx.cue&&!X.split)toast('Nyalakan "Split cue" agar CUE terdengar di headphone (telinga kiri)')});
+  const cb=$('[data-mid=pfl'+L+']');btn(cb,()=>{d.mx.cue=!d.mx.cue;cb.classList.toggle('on',d.mx.cue);d.applyMx();if(d.mx.cue&&!X.split&&!hpOn())toast('Nyalakan "Split cue" agar CUE terdengar di headphone (telinga kiri)')});
   fader($('[data-mid=vol'+L+']'),{min:0,max:1,def:.8,val:.8,on:v=>{d.mx.fader=v;d.applyMx()}})});
 const xfC=fader($('[data-mid=xfader]'),{min:-1,max:1,def:0,val:0,center:true,on:v=>{X.xf=v;applyXF()}});
 knob($('[data-mid=master]'),{min:0,max:1,def:.85,val:.85,on:v=>{X.master=v;applyMaster()}});
