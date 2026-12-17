@@ -611,6 +611,8 @@ body.learning [data-mid]{outline:1px dashed #ffd23f88;outline-offset:2px}
 .row span{font-size:13px;color:var(--dim)}
 .ld{width:46px;min-height:40px;border-radius:8px;border:0;font:700 17px 'Barlow Condensed';color:#111}
 .ld.wait{opacity:.3;filter:grayscale(1)}
+.ufd{font:600 13px 'Barlow Condensed';color:#8a8f99;padding:10px 4px 3px;letter-spacing:.04em;border-bottom:1px solid #ffffff14}
+.tabs .usbon{box-shadow:inset 0 -3px 0 #2fd56e}
 #list .row.cur{box-shadow:inset 3px 0 0 var(--acc,#ff7a1a);background:#ffffff0d}
 .ld[data-d="0"]{background:var(--A)}.ld[data-d="1"]{background:var(--B)}
 [hidden]{display:none!important}
@@ -647,7 +649,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
 </style>
 <div class="layer" id="lib"><div class="sheet">
   <div class="sh"><h2>Pustaka</h2><button class="tb x">Tutup</button></div>
-  <div class="tabs"><button data-t="mine" class="on">Lagu saya</button><button data-t="stream">Streaming</button><button data-t="free">Musik gratis</button></div>
+  <div class="tabs"><button data-t="mine" class="on">Lagu saya</button><button data-t="usb">USB</button><button data-t="stream">Streaming</button><button data-t="free">Musik gratis</button></div>
   <div id="tMine">
     <div class="sh"><input type="search" id="q" placeholder="Cari lagu…"><label class="tb" tabindex="0">+ Tambah lagu<input type="file" id="fi" accept="audio/*,.mp3,.wav,.aiff,.aif,.m4a,.aac,.ogg,.flac" multiple hidden></label></div>
     <div class="sh plbar"><select id="plSel" aria-label="Playlist"></select><button class="tb" id="plNew">+ Playlist</button><button class="tb" id="plRen">Ganti nama</button><button class="tb" id="plDel">Hapus</button></div>
@@ -656,6 +658,13 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
     <div class="sh" id="plEdit" hidden><input id="plName" maxlength="40" placeholder="Nama playlist" aria-label="Nama playlist"><button class="tb" id="plOk">Simpan</button><button class="tb" id="plCancel">Batal</button></div>
     <div id="list"></div>
     <p class="note">Lagu dan playlist tersimpan di browser ini (tidak diunggah ke mana pun), jadi tetap ada setelah halaman dibuka lagi. Menghapus data situs di browser akan ikut menghapusnya. WAV/FLAC/AIFF 24-bit didekode penuh dalam 32-bit float. Format yang bisa dibuka tergantung browser.</p>
+  </div>
+  <div id="tUsb" hidden>
+    <div class="sh"><button class="tb" id="uPick">Pilih flashdisk / folder</button><button class="tb" id="uScan" hidden>Pindai ulang</button><input type="search" id="uq" placeholder="Cari di USB…"></div>
+    <p class="note" id="uSt"></p>
+    <div id="uList"></div>
+    <p class="note">Pilih flashdisk (atau folder musik) sekali saja. Di Chrome/Edge laptop/PC, Mixdeck mengingatnya: saat flashdisk dicolok lagi, lagunya terbaca otomatis dalam beberapa detik dan tab ini terbuka sendiri. Tekan 1 atau 2 untuk memuat ke deck (lagu dianalisis dulu, lalu otomatis masuk), atau + untuk menyimpannya ke Pustaka. Browser tidak bisa mendeteksi flashdisk baru tanpa dipilih dulu; flashdisk lain yang memakai huruf drive yang sama ikut terbaca.</p>
+    <input type="file" id="uDir" webkitdirectory multiple hidden>
   </div>
   <div id="tStream" hidden>
     <div class="sh"><select id="sSrc" aria-label="Sumber streaming"><option value="audius">Audius</option><option value="jamendo">Jamendo</option></select><input type="search" id="sq" placeholder="Cari lagu atau artis…"><button class="tb" id="sGo">Cari</button></div>
@@ -2254,14 +2263,67 @@ $('#fi').addEventListener('change',e=>{addFiles(e.target.files);e.target.value='
 $('#fload').addEventListener('change',e=>{const a=addFiles(e.target.files);e.target.value='';if(a[0])wantLoad(a[0],loadTarget,true)});
 document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>{e.preventDefault();const a=addFiles(e.dataTransfer.files);if(a.length){openLayer('lib');toast(a.length+' lagu ditambahkan · dianalisis di latar, bisa di-load setelah selesai')}});
-$$('.tabs button').forEach(b=>b.addEventListener('click',()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('#tMine').hidden=b.dataset.t!=='mine';$('#tFree').hidden=b.dataset.t!=='free';$('#tStream').hidden=b.dataset.t!=='stream'}));
+$$('.tabs button').forEach(b=>b.addEventListener('click',()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('#tMine').hidden=b.dataset.t!=='mine';$('#tUsb').hidden=b.dataset.t!=='usb';if(b.dataset.t==='usb')usbUI();$('#tFree').hidden=b.dataset.t!=='free';$('#tStream').hidden=b.dataset.t!=='stream'}));
+/* ---------- USB / flashdisk (like the USB slot of a CDJ) ----------
+   Browsers never see a drive being plugged in by itself, so the flashdisk (or any music folder) is chosen once.
+   Chrome/Edge keep that folder handle: when the same drive comes back (same drive letter) Mixdeck notices within
+   a few seconds, scans it and shows its songs. Other browsers can pick a folder each time (no auto detection). */
+const AUDIO_RX=/\.(mp3|wav|aiff?|m4a|aac|ogg|oga|flac|opus|webm)$/i;
+const USB={h:null,name:'',files:[],st:'none',scanning:false,t:null,fsa:'showDirectoryPicker' in window};
+async function usbWalk(dir,pre,out,depth){if(depth>8||out.length>=8000)return;
+  for await(const [n,e] of dir.entries()){if(out.length>=8000)return;if(n[0]==='.'||/^(System Volume Information|\$RECYCLE\.BIN|RECYCLER|PIONEER)$/i.test(n))continue;
+    if(e.kind==='directory')await usbWalk(e,pre+n+'/',out,depth+1);else if(AUDIO_RX.test(n))out.push({name:n,path:pre,h:e})}}
+async function usbScan(quiet){if(!USB.h||USB.scanning)return;USB.scanning=true;usbUI();const out=[];
+  try{await usbWalk(USB.h,'',out,0);out.sort((a,b)=>(a.path+a.name).localeCompare(b.path+b.name,undefined,{numeric:true}));USB.files=out;USB.st='ok';
+    if(!quiet)toast('USB '+USB.name+': '+out.length+' lagu')}
+  catch(e){USB.st='gone';USB.files=[]}
+  USB.scanning=false;usbUI()}
+async function usbPerm(ask){if(!USB.h)return false;try{let p=await USB.h.queryPermission({mode:'read'});if(p!=='granted'&&ask)p=await USB.h.requestPermission({mode:'read'});return p==='granted'}catch(e){return false}}
+/* poll: is the remembered drive there? */
+async function usbPoll(){if(!USB.h||USB.scanning||!(await usbPerm(false)))return;let here=true;
+  try{const it=USB.h.values();await it.next()}catch(e){here=false}
+  if(here&&USB.st!=='ok'){await usbScan(true);if(USB.st!=='ok')return;toast('USB terhubung: '+USB.name+' · '+USB.files.length+' lagu');
+    if(!decks.some(d=>d.playing))usbOpen()}
+  else if(!here&&USB.st==='ok'){USB.st='gone';USB.files=[];usbUI();toast('USB '+USB.name+' dilepas. Lagu yang sudah dimuat tetap ada di Pustaka.')}}
+function usbStart(){if(USB.t)return;USB.t=setInterval(usbPoll,2500);usbPoll()}
+async function usbPick(){
+  if(!USB.fsa){$('#uDir').click();return}
+  let h;try{h=await showDirectoryPicker({id:'mixdeck-usb',mode:'read'})}catch(e){return}
+  USB.h=h;USB.name=h.name;USB.st='none';IDB.set('usbH',h);await usbScan(false);usbStart()}
+function usbOpen(){openLayer('lib');$$('.tabs button').forEach(x=>{if(x.dataset.t==='usb')x.click()})}
+async function usbFile(i){const f=USB.files[i];if(!f)return null;try{return f.file||await f.h.getFile()}catch(e){toast('File tidak bisa dibaca. Apakah USB dilepas?');usbPoll();return null}}
+function usbUI(){const L=$('#uList');if(!L)return;const q=($('#uq').value||'').toLowerCase();
+  $('#uPick').textContent=USB.h||USB.files.length?'Ganti flashdisk / folder':'Pilih flashdisk / folder';
+  $('#uScan').hidden=!USB.h;
+  const st=USB.scanning?'Memindai '+USB.name+'…':USB.st==='ok'?'USB: '+USB.name+' · '+USB.files.length+' lagu':USB.st==='need'?'Flashdisk "'+USB.name+'" diingat. Klik di mana saja lalu izinkan akses untuk membukanya.':USB.st==='gone'?'Flashdisk "'+USB.name+'" tidak terpasang. Colokkan, nanti terbaca otomatis.':'Belum ada flashdisk dipilih.';
+  $('#uSt').textContent=st;const tb=$('.tabs [data-t=usb]');if(tb)tb.classList.toggle('usbon',USB.st==='ok');
+  if(USB.st!=='ok'){L.innerHTML='';return}
+  const rows=[];let last=null;
+  USB.files.forEach((f,i)=>{if(q&&!(f.path+f.name).toLowerCase().includes(q))return;if(rows.length>=600)return;
+    if(f.path!==last){last=f.path;rows.push('<div class="ufd">'+esc(f.path||USB.name+'/')+'</div>')}
+    rows.push('<div class="row"><div class="ri"><b>'+esc(f.name.replace(/\.[^.]+$/,''))+'</b><span>'+esc(f.name.split('.').pop().toUpperCase())+'</span></div><button class="ld ic" data-u="'+i+'" data-a="pl" aria-label="Tambah ke Pustaka">+</button><button class="ld" data-u="'+i+'" data-d="0">1</button><button class="ld" data-u="'+i+'" data-d="1">2</button></div>')});
+  L.innerHTML=rows.join('')||'<p class="note">Tidak ada lagu yang cocok.</p>'}
+async function usbRestore(){if(!USB.fsa)return;const h=await IDB.get('usbH');if(!h||!h.queryPermission)return;USB.h=h;USB.name=h.name;
+  if(await usbPerm(false)){usbStart();return}
+  USB.st='need';usbUI();
+  /* Chrome asks again after a restart unless "Allow on every visit" was chosen: ask on the first click */
+  addEventListener('pointerdown',async()=>{await usbPerm(true);usbStart()},{once:true})}
+$('#uPick').addEventListener('click',usbPick);
+$('#uScan').addEventListener('click',async()=>{if(!(await usbPerm(true)))return toast('Akses ke flashdisk belum diizinkan');usbStart();usbScan(false)});
+$('#uq').addEventListener('input',usbUI);
+$('#uDir').addEventListener('change',e=>{const fs=[...e.target.files].filter(f=>AUDIO_RX.test(f.name));e.target.value='';if(!fs.length)return toast('Tidak ada file audio di folder itu');
+  USB.h=null;USB.name=(fs[0].webkitRelativePath||'').split('/')[0]||'Folder';
+  USB.files=fs.map(f=>{const p=f.webkitRelativePath||f.name,i=p.lastIndexOf('/'),j=p.indexOf('/');return{name:f.name,path:i>j?p.slice(j+1,i+1):'',file:f}}).sort((a,b)=>(a.path+a.name).localeCompare(b.path+b.name,undefined,{numeric:true}));
+  USB.st='ok';usbUI();toast(USB.name+': '+USB.files.length+' lagu')});
+$('#uList').addEventListener('click',async e=>{const b=e.target.closest('[data-u]');if(!b)return;const f=await usbFile(+b.dataset.u);if(!f)return;
+  const a=addFiles([f]);if(!a[0])return;if(b.dataset.a==='pl')return toast('Ditambahkan ke Pustaka: '+a[0].name);wantLoad(a[0],+b.dataset.d,true)});
 function openLayer(id){closeLayers();$('#'+id).classList.add('on')}
 function closeLayers(){$$('.layer').forEach(l=>l.classList.remove('on'))}
 $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target.closest('.x'))closeLayers()}));
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17e';const ERRLOG=[];
+const APPV='2026-12-17f';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
@@ -2732,7 +2794,7 @@ $$('#vsw button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)
 setView(LS.get('view','deck'));phLayout();addEventListener('resize',phLayout);phMq.addEventListener&&phMq.addEventListener('change',phLayout);
 $('#bSplit2').addEventListener('click',()=>{$('#bSplit').click();$('#bSplit2').classList.toggle('on',$('#bSplit').classList.contains('on'))});
 $('#bMidi2').addEventListener('click',()=>{closeLayers();$('#bMidi').click()});
-sizeCanvases();renderLib();kbHints();requestAnimationFrame(frame);document.fonts&&document.fonts.ready.then(fitRig);
+sizeCanvases();renderLib();kbHints();usbRestore();requestAnimationFrame(frame);document.fonts&&document.fonts.ready.then(fitRig);
 }
 </script>
 </body>
