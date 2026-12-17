@@ -1518,7 +1518,8 @@ VCore.prototype.run=function(o0,o1){const n=o0.length,a0=this.a0,a1=this.a1,pS=t
        scratch, a start or a brake it plays like vinyl (pitch follows speed), then fades into MT over ~10 ms. Time-stretching
        the spin-up (down to 0.2x) was the robotic sound right after a scratch. */
     const atv=this.tv<0?-this.tv:this.tv,dv=v-this.tv<0?this.tv-v:v-this.tv;
-    const ws=(this.kl||this.ks!==1)&&this.mode==='play'&&!this.hand&&v>.05&&this.tv>.05&&dv<(this.wsA?.3*atv+.02:.012*atv+.002);
+    /* MT at tempo 0% (and no key shift) = plain playback, bit-exact; the vocoder only runs when it has something to stretch */
+    const ws=((this.kl&&(atv>1.0004||atv<.9996))||this.ks!==1)&&this.mode==='play'&&!this.hand&&v>.05&&this.tv>.05&&dv<(this.wsA?.3*atv+.02:.012*atv+.002);
     if(ws&&!this.wsA){this.pvInit(p,this.kl?this.ks:this.ks*v);this.wsA=true}
     let l=0,r=0,pl=0,pr=0;const xm=this.pvX||0;
     if(this.wsA){if(this.pi>=this.pH)this.pvHop(p,this.kl?this.ks:this.ks*(v>.05?v:.05));pl=this.oL[this.pi];pr=this.oR[this.pi];this.pi++}
@@ -1667,20 +1668,29 @@ run(iL,iR,oL,oR){const n=oL.length;
    The hold keeps the gain steady across bass cycles, which is what made the old DynamicsCompressor
    (1 ms attack, 80 ms release, auto make-up gain) distort and still let peaks through above 0 dBFS.
    Also replaces NaN/Inf with silence so a broken effect can never blow up the output. */
-function LimCore(sr){const L=this.L=Math.max(16,Math.round(.003*sr)),W=L+1;this.c=.891;this.dL=new Float32Array(W);this.dR=new Float32Array(W);this.di=0;
-  this.qv=new Float32Array(W);this.qt=new Float64Array(W);this.qh=0;this.qn=0;this.t=0;this.e=1;this.hc=0;this.H=Math.round(.025*sr);this.rc=1-Math.exp(-1/(.2*sr));
-  this.bx=new Float32Array(L).fill(1);this.bi=0;this.bs=L;this.mg=1}
-LimCore.prototype.run=function(iL,iR,oL,oR){const n=oL.length,L=this.L,W=L+1,c=this.c,qv=this.qv,qt=this.qt,dL=this.dL,dR=this.dR,bx=this.bx;
-  let di=this.di,qh=this.qh,qn=this.qn,t=this.t,e=this.e,hc=this.hc,bi=this.bi,bs=this.bs,mg=this.mg;
+function LimCore(sr){const L=this.L=Math.max(16,Math.round(.003*sr)),W=L+8;this.c=.891;this.dL=new Float32Array(W);this.dR=new Float32Array(W);this.di=0;this.W=W;
+  this.qv=new Float32Array(L+1);this.qt=new Float64Array(L+1);this.qh=0;this.qn=0;this.t=0;this.e=1;this.hc=0;this.H=Math.round(.025*sr);this.rc=1-Math.exp(-1/(.2*sr));
+  this.bx=new Float32Array(L).fill(1);this.bi=0;this.bs=L;this.mg=1;
+  /* true-peak detector: 16-tap windowed-sinc interpolation at 1/4, 1/2, 3/4 between samples (4x oversampled peak),
+     so peaks between samples (which a DAC or the phone's resampler reconstructs) also stay under the ceiling */
+  this.hL=new Float32Array(32);this.hR=new Float32Array(32);this.hi=0;this.K=[];
+  for(const ph of [.25,.5,.75]){const k=new Float32Array(16);let sm=0;for(let j=0;j<16;j++){const x=j-7-ph,sn=Math.abs(x)<1e-9?1:Math.sin(Math.PI*x)/(Math.PI*x),u=(j-7.5)/8,w=Math.cos(Math.PI*u/2)**2;k[j]=sn*w;sm+=k[j]}for(let j=0;j<16;j++)k[j]/=sm;this.K.push(k)}}
+LimCore.prototype.run=function(iL,iR,oL,oR){const n=oL.length,L=this.L,Q=L+1,W=this.W,c=this.c,qv=this.qv,qt=this.qt,dL=this.dL,dR=this.dR,bx=this.bx,hL=this.hL,hR=this.hR,K0=this.K[0],K1=this.K[1],K2=this.K[2];
+  let di=this.di,qh=this.qh,qn=this.qn,t=this.t,e=this.e,hc=this.hc,bi=this.bi,bs=this.bs,mg=this.mg,hi=this.hi;
   for(let k=0;k<n;k++){let a=iL?iL[k]:0,b=iR?iR[k]:a;if(!(a-a===0))a=0;if(!(b-b===0))b=0;
-    const pk=Math.max(a<0?-a:a,b<0?-b:b),r=pk>c?c/pk:1;
-    while(qn>0&&qv[(qh+qn-1)%W]>=r)qn--;const j=(qh+qn)%W;qv[j]=r;qt[j]=t;qn++;while(t-qt[qh]>L){qh=(qh+1)%W;qn--}
+    hi=(hi+1)&15;hL[hi]=hL[hi+16]=a;hR[hi]=hR[hi+16]=b;const o=hi+1;   /* h[o..o+15] = oldest..newest, centre sample = h[o+7] (8 samples ago) */
+    let pk=Math.max(Math.abs(hL[o+7]),Math.abs(hR[o+7]));
+    for(let m=0;m<3;m++){const K=m===0?K0:m===1?K1:K2;let sl=0,sr2=0;for(let j=0;j<16;j++){sl+=hL[o+j]*K[j];sr2+=hR[o+j]*K[j]}
+      if(sl<0)sl=-sl;if(sr2<0)sr2=-sr2;if(sl>pk)pk=sl;if(sr2>pk)pk=sr2}
+    const r=pk>c?c/pk:1;
+    while(qn>0&&qv[(qh+qn-1)%Q]>=r)qn--;const j=(qh+qn)%Q;qv[j]=r;qt[j]=t;qn++;while(t-qt[qh]>L){qh=(qh+1)%Q;qn--}
     const h=qv[qh];if(h<e*1.005){if(h<e)e=h;hc=this.H}else if(hc>0)hc--;else e+=(h-e)*this.rc;
     bs+=e-bx[bi];bx[bi]=e;if(++bi>=L)bi=0;const g=bs/L;if(g<mg)mg=g;
+    /* audio delayed by L+8: the detector looks at the sample 8 back, the gain needs L samples to come down */
     const ya=dL[di]*g,yb=dR[di]*g;dL[di]=a;dR[di]=b;if(++di>=W)di=0;
     oL[k]=ya>1?1:ya<-1?-1:ya;oR[k]=yb>1?1:yb<-1?-1:yb;t++}
   if((t&0xffff)<n){bs=0;for(let i=0;i<L;i++)bs+=bx[i]}
-  this.di=di;this.qh=qh;this.qn=qn;this.t=t;this.e=e;this.hc=hc;this.bi=bi;this.bs=bs;this.mg=mg};
+  this.di=di;this.qh=qh;this.qn=qn;this.t=t;this.e=e;this.hc=hc;this.bi=bi;this.bs=bs;this.mg=mg;this.hi=hi};
 const QBW=-3.0103;
 let VW=null;
 function vwLoad(){if(VW)return VW;
@@ -2496,7 +2506,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17i';const ERRLOG=[];
+const APPV='2026-12-17j';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
