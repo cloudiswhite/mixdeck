@@ -31,6 +31,7 @@ Aplikasi DJ berbasis web dengan dua deck bergaya CDJ dan mixer bergaya DJM. Semu
 - Tambah lagu dari perangkat. Lagu tersimpan di browser (IndexedDB), jadi tetap ada saat aplikasi dibuka lagi.
 - Playlist, pencarian, filter BPM/kunci yang cocok dengan deck yang sedang diputar, dan riwayat lagu (bisa diekspor).
 - Streaming dari Audius, Jamendo, atau URL langsung.
+- **USB / flashdisk** seperti slot USB di CDJ: pilih flashdisk sekali, lalu di Chrome/Edge lagunya terbaca otomatis setiap kali flashdisk dicolok. Lagu bisa langsung dimuat ke deck 1/2.
 
 ### Controller dan perangkat
 - **Controller DJ MIDI plug-and-play**: sekitar 97 model dikenali otomatis (Pioneer DDJ, CDJ mode MIDI, Numark, Hercules, Denon, Reloop, Roland, dll). Untuk merek lain tersedia MIDI learn.
