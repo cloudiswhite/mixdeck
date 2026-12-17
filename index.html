@@ -613,6 +613,7 @@ body.learning [data-mid]{outline:1px dashed #ffd23f88;outline-offset:2px}
 .ld.wait{opacity:.3;filter:grayscale(1)}
 .ufd{font:600 13px 'Barlow Condensed';color:#8a8f99;padding:10px 4px 3px;letter-spacing:.04em;border-bottom:1px solid #ffffff14}
 .tabs .usbon{box-shadow:inset 0 -3px 0 #2fd56e}
+.row.miss{opacity:.42}.row.miss .ri span{color:#e0a040}#uPl{flex:1;min-width:0}
 #list .row.cur{box-shadow:inset 3px 0 0 var(--acc,#ff7a1a);background:#ffffff0d}
 .ld[data-d="0"]{background:var(--A)}.ld[data-d="1"]{background:var(--B)}
 [hidden]{display:none!important}
@@ -662,9 +663,10 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <div id="tUsb" hidden>
     <div class="sh"><button class="tb" id="uPick">Pilih flashdisk / folder</button><button class="tb" id="uScan" hidden>Pindai ulang</button><input type="search" id="uq" placeholder="Cari di USB…"></div>
     <p class="note" id="uSt"></p>
+    <div class="sh plbar" id="uPlBar" hidden><select id="uPl" aria-label="Playlist DJ lain"></select><button class="tb" id="uPlImp" hidden>Impor ke Pustaka</button></div>
     <div id="uList"></div>
-    <p class="note">Pilih flashdisk (atau folder musik) sekali saja. Di Chrome/Edge laptop/PC, Mixdeck mengingatnya: saat flashdisk dicolok lagi, lagunya terbaca otomatis dalam beberapa detik dan tab ini terbuka sendiri. Tekan 1 atau 2 untuk memuat ke deck (lagu dianalisis dulu, lalu otomatis masuk), atau + untuk menyimpannya ke Pustaka. Browser tidak bisa mendeteksi flashdisk baru tanpa dipilih dulu; flashdisk lain yang memakai huruf drive yang sama ikut terbaca.</p>
-    <input type="file" id="uDir" webkitdirectory multiple hidden>
+    <p class="note">Pilih flashdisk (atau folder musik) sekali saja. Di Chrome/Edge laptop/PC, Mixdeck mengingatnya: saat flashdisk dicolok lagi, lagunya terbaca otomatis dalam beberapa detik dan tab ini terbuka sendiri. Tekan 1 atau 2 untuk memuat ke deck (lagu dianalisis dulu, lalu otomatis masuk), atau + untuk menyimpannya ke Pustaka. Playlist dari rekordbox (ekspor USB atau file XML), Serato (crate), Traktor (.nml) dan file M3U/PLS di flashdisk ikut terbaca: pilih di menu playlist, lalu muat lagunya atau impor jadi playlist Mixdeck. File playlist yang ada di tempat lain bisa dibuka lewat <a href="#" id="uPlFile">buka file playlist</a>. Engine DJ dan database rekordbox 6/7 (exportLibrary.db) belum bisa dibaca. Browser tidak bisa mendeteksi flashdisk baru tanpa dipilih dulu; flashdisk lain yang memakai huruf drive yang sama ikut terbaca.</p>
+    <input type="file" id="uDir" webkitdirectory multiple hidden><input type="file" id="uPlIn" multiple hidden accept=".m3u,.m3u8,.pls,.xml,.nml,.crate,.pdb">
   </div>
   <div id="tStream" hidden>
     <div class="sh"><select id="sSrc" aria-label="Sumber streaming"><option value="audius">Audius</option><option value="jamendo">Jamendo</option></select><input type="search" id="sq" placeholder="Cari lagu atau artis…"><button class="tb" id="sGo">Cari</button></div>
@@ -2269,36 +2271,136 @@ $$('.tabs button').forEach(b=>b.addEventListener('click',()=>{$$('.tabs button')
    Chrome/Edge keep that folder handle: when the same drive comes back (same drive letter) Mixdeck notices within
    a few seconds, scans it and shows its songs. Other browsers can pick a folder each time (no auto detection). */
 const AUDIO_RX=/\.(mp3|wav|aiff?|m4a|aac|ogg|oga|flac|opus|webm)$/i;
-const USB={h:null,name:'',files:[],st:'none',scanning:false,t:null,fsa:'showDirectoryPicker' in window};
-async function usbWalk(dir,pre,out,depth){if(depth>8||out.length>=8000)return;
-  for await(const [n,e] of dir.entries()){if(out.length>=8000)return;if(n[0]==='.'||/^(System Volume Information|\$RECYCLE\.BIN|RECYCLER|PIONEER)$/i.test(n))continue;
-    if(e.kind==='directory')await usbWalk(e,pre+n+'/',out,depth+1);else if(AUDIO_RX.test(n))out.push({name:n,path:pre,h:e})}}
-async function usbScan(quiet){if(!USB.h||USB.scanning)return;USB.scanning=true;usbUI();const out=[];
-  try{await usbWalk(USB.h,'',out,0);out.sort((a,b)=>(a.path+a.name).localeCompare(b.path+b.name,undefined,{numeric:true}));USB.files=out;USB.st='ok';
-    if(!quiet)toast('USB '+USB.name+': '+out.length+' lagu')}
-  catch(e){USB.st='gone';USB.files=[]}
+const USB={h:null,name:'',files:[],st:'none',scanning:false,t:null,fsa:'showDirectoryPicker' in window,plsrc:[],plx:[],pls:[],plSel:''};
+async function usbWalk(dir,pre,out,depth,pl){if(depth>8||out.length>=8000)return;
+  for await(const [n,e] of dir.entries()){if(out.length>=8000)return;if(n[0]==='.'||/^(System Volume Information|\$RECYCLE\.BIN|RECYCLER)$/i.test(n))continue;
+    if(e.kind==='directory'){
+      /* PIONEER: only the rekordbox device export; _Serato_: only the crates */
+      if(/^PIONEER$/i.test(n)){try{const r=await e.getDirectoryHandle('rekordbox');pl.push({name:'export.pdb',path:pre+n+'/rekordbox/',h:await r.getFileHandle('export.pdb')})}catch(x){}continue}
+      if(/^_Serato_/i.test(n)){if(/^_Serato_$/i.test(n))try{const r=await e.getDirectoryHandle('Subcrates');for await(const [c,h] of r.entries())if(h.kind==='file'&&/\.crate$/i.test(c)&&pl.length<400)pl.push({name:c,path:pre+n+'/Subcrates/',h})}catch(x){}continue}
+      await usbWalk(e,pre+n+'/',out,depth+1,pl)}
+    else if(AUDIO_RX.test(n))out.push({name:n,path:pre,h:e});
+    else if(/\.(m3u8?|pls|nml|xml)$/i.test(n)&&pl.length<400)pl.push({name:n,path:pre,h:e})}}
+async function usbScan(quiet){if(!USB.h||USB.scanning)return;USB.scanning=true;usbUI();const out=[],pl=[];
+  try{await usbWalk(USB.h,'',out,0,pl);out.sort((a,b)=>(a.path+a.name).localeCompare(b.path+b.name,undefined,{numeric:true}));USB.files=out;USB.plsrc=pl.concat(USB.plx);USB.st='ok';
+    await plParseAll();if(!quiet)toast('USB '+USB.name+': '+out.length+' lagu'+(USB.pls.length?' · '+USB.pls.length+' playlist':''))}
+  catch(e){USB.st='gone';USB.files=[];USB.pls=[]}
   USB.scanning=false;usbUI()}
 async function usbPerm(ask){if(!USB.h)return false;try{let p=await USB.h.queryPermission({mode:'read'});if(p!=='granted'&&ask)p=await USB.h.requestPermission({mode:'read'});return p==='granted'}catch(e){return false}}
 /* poll: is the remembered drive there? */
 async function usbPoll(){if(!USB.h||USB.scanning||!(await usbPerm(false)))return;let here=true;
   try{const it=USB.h.values();await it.next()}catch(e){here=false}
-  if(here&&USB.st!=='ok'){await usbScan(true);if(USB.st!=='ok')return;toast('USB terhubung: '+USB.name+' · '+USB.files.length+' lagu');
+  if(here&&USB.st!=='ok'){await usbScan(true);if(USB.st!=='ok')return;toast('USB terhubung: '+USB.name+' · '+USB.files.length+' lagu'+(USB.pls.length?' · '+USB.pls.length+' playlist':''));
     if(!decks.some(d=>d.playing))usbOpen()}
-  else if(!here&&USB.st==='ok'){USB.st='gone';USB.files=[];usbUI();toast('USB '+USB.name+' dilepas. Lagu yang sudah dimuat tetap ada di Pustaka.')}}
+  else if(!here&&USB.st==='ok'){USB.st='gone';USB.files=[];USB.pls=[];usbUI();toast('USB '+USB.name+' dilepas. Lagu yang sudah dimuat tetap ada di Pustaka.')}}
 function usbStart(){if(USB.t)return;USB.t=setInterval(usbPoll,2500);usbPoll()}
 async function usbPick(){
   if(!USB.fsa){$('#uDir').click();return}
   let h;try{h=await showDirectoryPicker({id:'mixdeck-usb',mode:'read'})}catch(e){return}
   USB.h=h;USB.name=h.name;USB.st='none';IDB.set('usbH',h);await usbScan(false);usbStart()}
+/* ---------- playlists from other DJ apps on the USB / folder ----------
+   rekordbox USB export (PIONEER/rekordbox/export.pdb, DeviceSQL; layout as documented by
+   Deep Symmetry's crate-digger and Holzhaus/rekordcrate), rekordbox XML, Serato crates
+   (_Serato_/Subcrates/*.crate), Traktor .nml and M3U/M3U8/PLS. Paths are matched to the scanned
+   files by the longest common path tail, then by a unique file name. */
+const PLSRC=['rekordbox','Serato','Traktor','M3U'];
+function plStr(b,o){const k=b[o];if(k&1){const n=(k>>1)-1;let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(b[o+1+i]);return s}
+  const n=b[o+1]|b[o+2]<<8;if(k===0x40)return new TextDecoder('latin1').decode(b.subarray(o+4,o+n));
+  if(k===0x90)return new TextDecoder('utf-16le').decode(b.subarray(o+4,o+n));return ''}
+function plPdb(buf){const b=new Uint8Array(buf),v=new DataView(buf),u32=o=>v.getUint32(o,true),u16=o=>v.getUint16(o,true);
+  const ps=u32(4),nt=u32(8),T={};
+  for(let i=0;i<nt;i++){const o=0x1c+i*16;T[u32(o)]={first:u32(o+8),last:u32(o+12)}}
+  function rows(type,fn){const t=T[type];if(!t)return;let p=t.first,seen=0;
+    while(seen++<100000){const po=p*ps;if(po+ps>b.length)break;
+      const flags=b[po+0x1b],nr=(b[po+0x18]|b[po+0x19]<<8|b[po+0x1a]<<16)&0x1fff;
+      if(!(flags&0x40)&&u32(po+8)===type){const ng=Math.ceil(nr/16);
+        for(let g=0;g<ng;g++){const base=po+ps-g*0x24,pf=u16(base-4);
+          for(let r=0;r<16;r++)if(pf&(1<<r)){const ro=u16(base-6-2*r);try{fn(po+0x28+ro)}catch(e){}}}}
+      if(p===t.last)break;p=u32(po+12)}}
+  const art={},trk={},pls={},ent={};
+  rows(2,o=>{const st=u16(o),id=u32(o+4),no=st===0x64?u16(o+0x0a):b[o+9];art[id]=plStr(b,o+no)});
+  rows(0,o=>{const id=u32(o+0x48),so=i=>o+u16(o+0x5e+2*i);trk[id]={title:plStr(b,so(17)),path:plStr(b,so(20)),artist:u32(o+0x44),bpm:u32(o+0x38)/100}});
+  rows(7,o=>{pls[u32(o+12)]={parent:u32(o),sort:u32(o+8),folder:!!u32(o+16),name:plStr(b,o+0x14)}});
+  rows(8,o=>{const pl=u32(o+8);(ent[pl]=ent[pl]||[]).push([u32(o),u32(o+4)])});
+  const kids={},out=[];Object.keys(pls).forEach(id=>{(kids[pls[id].parent]=kids[pls[id].parent]||[]).push(+id)});
+  const dfs=(pid,pre,d)=>{if(d>20)return;(kids[pid]||[]).sort((a,b)=>pls[a].sort-pls[b].sort).forEach(id=>{const p=pls[id];
+    if(p.folder)dfs(id,pre+p.name+' › ',d+1);else out.push({name:pre+p.name,
+      items:(ent[id]||[]).sort((a,b)=>a[0]-b[0]).map(e=>trk[e[1]]).filter(Boolean).map(t=>({path:t.path,title:t.title,artist:art[t.artist]||'',bpm:t.bpm}))})})};
+  dfs(0,'',0);return out}
+function plCrate(buf,name){const v=new DataView(buf),b=new Uint8Array(buf),dec=new TextDecoder('utf-16be'),items=[];
+  const tag=o=>String.fromCharCode(b[o],b[o+1],b[o+2],b[o+3]);
+  for(let o=0;o+8<=b.length;){const t=tag(o),n=v.getUint32(o+4);
+    if(t==='otrk')for(let q=o+8;q+8<=o+8+n;){const t2=tag(q),n2=v.getUint32(q+4);if(t2==='ptrk')items.push({path:dec.decode(b.subarray(q+8,q+8+n2))});q+=8+n2}
+    o+=8+n}
+  return [{name:name.replace(/\.crate$/i,'').split('%%').join(' › '),items}]}
+function plXml(text){const d=new DOMParser().parseFromString(text,'text/xml'),out=[];
+  if(d.querySelector('DJ_PLAYLISTS')){const tr={};
+    d.querySelectorAll('COLLECTION > TRACK').forEach(t=>{tr[t.getAttribute('TrackID')]={path:t.getAttribute('Location')||'',title:t.getAttribute('Name')||'',artist:t.getAttribute('Artist')||'',bpm:+t.getAttribute('AverageBpm')||0}});
+    const walk=(n,pre)=>{for(const c of n.children){if(c.tagName!=='NODE')continue;const nm=c.getAttribute('Name')||'';
+      if(c.getAttribute('Type')==='1'){const kt=c.getAttribute('KeyType');out.push({name:pre+nm,items:[...c.children].filter(x=>x.tagName==='TRACK').map(x=>{const k=x.getAttribute('Key');return kt==='1'?{path:k}:tr[k]}).filter(Boolean)})}
+      else walk(c,nm==='ROOT'&&!pre?'':pre+nm+' › ')}};
+    const r=d.querySelector('PLAYLISTS');if(r)walk(r,'');return {src:'rekordbox',lists:out}}
+  if(d.querySelector('NML')){const tr={},key=l=>l?(l.getAttribute('VOLUME')||'')+(l.getAttribute('DIR')||'')+(l.getAttribute('FILE')||''):'';
+    d.querySelectorAll('COLLECTION > ENTRY').forEach(e=>{const l=e.querySelector('LOCATION');tr[key(l)]={title:e.getAttribute('TITLE')||'',artist:e.getAttribute('ARTIST')||''}});
+    d.querySelectorAll('NODE[TYPE=PLAYLIST]').forEach(n=>{const nm=[];let p=n;while(p&&p.tagName==='NODE'){const x=p.getAttribute('NAME');if(x&&x!=='$ROOT')nm.unshift(x);p=p.parentElement&&p.parentElement.parentElement}
+      out.push({name:nm.join(' › '),items:[...n.querySelectorAll('PRIMARYKEY')].map(k=>{const K=k.getAttribute('KEY')||'',m=tr[K]||{};return{path:K.replace(/\/:/g,'/'),title:m.title,artist:m.artist}})})});
+    return {src:'Traktor',lists:out}}
+  return null}
+function plM3u(text,name,dir){const items=[];let inf=null;
+  if(/\.pls$/i.test(name)){const F={},T={};text.split(/\r?\n/).forEach(l=>{let m=l.match(/^File(\d+)=(.*)$/i);if(m)F[m[1]]=m[2].trim();m=l.match(/^Title(\d+)=(.*)$/i);if(m)T[m[1]]=m[2].trim()});
+    Object.keys(F).sort((a,b)=>a-b).forEach(k=>items.push({path:F[k],title:T[k],rel:dir}))}
+  else text.replace(/^\uFEFF/,'').split(/\r?\n/).forEach(l=>{l=l.trim();if(!l)return;if(l[0]==='#'){const m=l.match(/^#EXTINF:[^,]*,(.*)$/);if(m)inf=m[1];return}
+    let a='',t=inf||'';const i=t.indexOf(' - ');if(i>0){a=t.slice(0,i);t=t.slice(i+3)}items.push({path:l,title:t,artist:a,rel:dir});inf=null});
+  return [{name:name.replace(/\.[^.]+$/,''),items}]}
+function plNorm(p){p=String(p||'').trim();if(/^file:/i.test(p)){p=p.replace(/^file:\/\/(localhost)?/i,'');try{p=decodeURIComponent(p)}catch(e){}}
+  return p.replace(/\\/g,'/').replace(/^\/?[a-z]:(?=\/)/i,'').normalize('NFC').toLowerCase()}
+function plSegs(p){const o=[];p.split('/').forEach(s=>{if(!s||s==='.')return;if(s==='..')o.pop();else o.push(s)});return o}
+function plIndex(){const full=new Map(),nm=new Map();
+  USB.files.forEach((f,i)=>{full.set((f.path+f.name).normalize('NFC').toLowerCase(),i);const k=f.name.normalize('NFC').toLowerCase();nm.set(k,nm.has(k)?-1:i)});return{full,nm}}
+function plFind(it,ix){const raw=plNorm(it.path);if(!raw)return -1;
+  const rel=!/^\//.test(raw)&&!/^[a-z]:/i.test(String(it.path).trim())&&!/^file:/i.test(String(it.path).trim());
+  if(rel&&it.rel!=null){const s=plSegs(it.rel.toLowerCase()+raw).join('/');if(ix.full.has(s))return ix.full.get(s)}
+  const s=plSegs(raw);for(let k=0;k<s.length;k++){const j=ix.full.get(s.slice(k).join('/'));if(j!=null)return j}
+  const j=ix.nm.get(s[s.length-1]);return j!=null&&j>=0?j:-1}
+async function plRead(src){const f=src.file||await src.h.getFile();if(f.size>(/\.pdb$/i.test(src.name)?96e6:40e6))return null;return f}
+async function plParseAll(){const res=[],ix=plIndex();
+  for(const s of USB.plsrc){try{const f=await plRead(s);if(!f)continue;let r=null;const n=s.name;
+      if(/\.pdb$/i.test(n))r={src:'rekordbox',lists:plPdb(await f.arrayBuffer())};
+      else if(/\.crate$/i.test(n))r={src:'Serato',lists:plCrate(await f.arrayBuffer(),n)};
+      else if(/\.(xml|nml)$/i.test(n)){const t=await f.text();if(/<(DJ_PLAYLISTS|NML)\b/.test(t.slice(0,4000)))r=plXml(t)}
+      else r={src:'M3U',lists:plM3u(await f.text(),n,s.path)};
+      if(r)r.lists.forEach(l=>{if(!l.items.length)return;l.items.forEach(it=>{it.i=plFind(it,ix)});res.push({src:r.src,name:l.name,file:s.path+n,items:l.items})})}
+    catch(e){console.warn('playlist',s.name,e)}}
+  USB.pls=res;return res}
+function plSelUI(){const S=$('#uPl'),bar=$('#uPlBar');if(!S)return;const L=USB.st==='ok'?USB.pls:[];bar.hidden=!L.length;
+  if(USB.plSel!==''&&!L[USB.plSel])USB.plSel='';
+  const sig=L.map(p=>p.src+p.name+p.items.length).join('|');if(S._sig!==sig){S._sig=sig;const g={};L.forEach((p,i)=>{(g[p.src]=g[p.src]||[]).push('<option value="'+i+'">'+esc(p.name)+' ('+p.items.length+')</option>')});
+    S.innerHTML='<option value="">Folder di '+esc(USB.name||'USB')+'</option>'+Object.keys(g).sort((a,b)=>PLSRC.indexOf(a)-PLSRC.indexOf(b)).map(k=>'<optgroup label="Playlist '+esc(k)+'">'+g[k].join('')+'</optgroup>').join('')}
+  S.value=String(USB.plSel);$('#uPlImp').hidden=USB.plSel===''}
+async function usbPlImport(){const P=USB.pls[USB.plSel];if(!P)return;const fs=[];for(const it of P.items){if(it.i<0)continue;const f=await usbFile(it.i);if(f)fs.push(f)}
+  if(!fs.length)return toast('Lagu playlist ini tidak ada di '+USB.name);
+  const nm=(P.src+' · '+P.name.split(' › ').pop()).slice(0,40);let l=PL.lists.find(x=>x.name===nm);if(!l)l=PL.add(nm);
+  PL.cur='all';const a=addFiles(fs);l.keys=[...new Set(a.map(tkey))];PL.cur=l.id;PL.save();renderLib();toast('Playlist "'+nm+'" diimpor: '+l.keys.length+' lagu (dianalisis di latar)')}
+async function plFromFiles(list){const fs=[...list];if(!fs.length)return;USB.plx=USB.plx.concat(fs.map(f=>({name:f.name,path:'',file:f})));
+  if(USB.st!=='ok')return toast('Pilih dulu flashdisk / folder lagunya, nanti playlist ini dicocokkan');
+  USB.plsrc=USB.plsrc.filter(x=>!USB.plx.includes(x)).concat(USB.plx);const n0=USB.pls.length;await plParseAll();usbUI();toast((USB.pls.length-n0>0?USB.pls.length-n0:0)+' playlist terbaca')}
 function usbOpen(){openLayer('lib');$$('.tabs button').forEach(x=>{if(x.dataset.t==='usb')x.click()})}
 async function usbFile(i){const f=USB.files[i];if(!f)return null;try{return f.file||await f.h.getFile()}catch(e){toast('File tidak bisa dibaca. Apakah USB dilepas?');usbPoll();return null}}
 function usbUI(){const L=$('#uList');if(!L)return;const q=($('#uq').value||'').toLowerCase();
   $('#uPick').textContent=USB.h||USB.files.length?'Ganti flashdisk / folder':'Pilih flashdisk / folder';
   $('#uScan').hidden=!USB.h;
-  const st=USB.scanning?'Memindai '+USB.name+'…':USB.st==='ok'?'USB: '+USB.name+' · '+USB.files.length+' lagu':USB.st==='need'?'Flashdisk "'+USB.name+'" diingat. Klik di mana saja lalu izinkan akses untuk membukanya.':USB.st==='gone'?'Flashdisk "'+USB.name+'" tidak terpasang. Colokkan, nanti terbaca otomatis.':'Belum ada flashdisk dipilih.';
+  const st=USB.scanning?'Memindai '+USB.name+'…':USB.st==='ok'?'USB: '+USB.name+' · '+USB.files.length+' lagu'+(USB.pls.length?' · '+USB.pls.length+' playlist DJ (pilih di menu)':''):USB.st==='need'?'Flashdisk "'+USB.name+'" diingat. Klik di mana saja lalu izinkan akses untuk membukanya.':USB.st==='gone'?'Flashdisk "'+USB.name+'" tidak terpasang. Colokkan, nanti terbaca otomatis.':'Belum ada flashdisk dipilih.';
   $('#uSt').textContent=st;const tb=$('.tabs [data-t=usb]');if(tb)tb.classList.toggle('usbon',USB.st==='ok');
+  plSelUI();
   if(USB.st!=='ok'){L.innerHTML='';return}
-  const rows=[];let last=null;
+  const rows=[];let last=null;const P=USB.pls[USB.plSel];
+  if(P){let miss=0;P.items.forEach(it=>{const f=USB.files[it.i],t=it.title||(f?f.name.replace(/\.[^.]+$/,''):String(it.path).split(/[\\/]/).pop()),a=it.artist||'';
+      if(!f)miss++;if(q&&!(t+' '+a+' '+it.path).toLowerCase().includes(q))return;if(rows.length>=800)return;
+      const sub=f?[a,it.bpm?it.bpm.toFixed(1)+' BPM':'',f.name.split('.').pop().toUpperCase()].filter(Boolean).join(' · '):'tidak ada di '+USB.name;
+      rows.push(f?'<div class="row"><div class="ri"><b>'+esc(t)+'</b><span>'+esc(sub)+'</span></div><button class="ld ic" data-u="'+it.i+'" data-a="pl" aria-label="Tambah ke Pustaka">+</button><button class="ld" data-u="'+it.i+'" data-d="0">1</button><button class="ld" data-u="'+it.i+'" data-d="1">2</button></div>'
+        :'<div class="row miss"><div class="ri"><b>'+esc(t)+'</b><span>'+esc(sub)+'</span></div></div>')});
+    $('#uSt').textContent=P.src+' · '+P.name+' · '+(P.items.length-miss)+'/'+P.items.length+' lagu ada di '+USB.name+(miss?' (yang redup tidak ditemukan)':'');
+    L.innerHTML=rows.join('')||'<p class="note">Tidak ada lagu yang cocok.</p>';return}
   USB.files.forEach((f,i)=>{if(q&&!(f.path+f.name).toLowerCase().includes(q))return;if(rows.length>=600)return;
     if(f.path!==last){last=f.path;rows.push('<div class="ufd">'+esc(f.path||USB.name+'/')+'</div>')}
     rows.push('<div class="row"><div class="ri"><b>'+esc(f.name.replace(/\.[^.]+$/,''))+'</b><span>'+esc(f.name.split('.').pop().toUpperCase())+'</span></div><button class="ld ic" data-u="'+i+'" data-a="pl" aria-label="Tambah ke Pustaka">+</button><button class="ld" data-u="'+i+'" data-d="0">1</button><button class="ld" data-u="'+i+'" data-d="1">2</button></div>')});
@@ -2311,10 +2413,16 @@ async function usbRestore(){if(!USB.fsa)return;const h=await IDB.get('usbH');if(
 $('#uPick').addEventListener('click',usbPick);
 $('#uScan').addEventListener('click',async()=>{if(!(await usbPerm(true)))return toast('Akses ke flashdisk belum diizinkan');usbStart();usbScan(false)});
 $('#uq').addEventListener('input',usbUI);
-$('#uDir').addEventListener('change',e=>{const fs=[...e.target.files].filter(f=>AUDIO_RX.test(f.name));e.target.value='';if(!fs.length)return toast('Tidak ada file audio di folder itu');
+$('#uDir').addEventListener('change',async e=>{const all=[...e.target.files];e.target.value='';const fs=all.filter(f=>AUDIO_RX.test(f.name));if(!fs.length)return toast('Tidak ada file audio di folder itu');
   USB.h=null;USB.name=(fs[0].webkitRelativePath||'').split('/')[0]||'Folder';
-  USB.files=fs.map(f=>{const p=f.webkitRelativePath||f.name,i=p.lastIndexOf('/'),j=p.indexOf('/');return{name:f.name,path:i>j?p.slice(j+1,i+1):'',file:f}}).sort((a,b)=>(a.path+a.name).localeCompare(b.path+b.name,undefined,{numeric:true}));
-  USB.st='ok';usbUI();toast(USB.name+': '+USB.files.length+' lagu')});
+  const rp=f=>{const p=f.webkitRelativePath||f.name,i=p.lastIndexOf('/'),j=p.indexOf('/');return i>j?p.slice(j+1,i+1):''};
+  USB.files=fs.map(f=>({name:f.name,path:rp(f),file:f})).sort((a,b)=>(a.path+a.name).localeCompare(b.path+b.name,undefined,{numeric:true}));
+  USB.plsrc=all.filter(f=>{const p=rp(f);if(/(^|\/)PIONEER\//i.test(p))return /(^|\/)PIONEER\/rekordbox\/$/i.test(p)&&/^export\.pdb$/i.test(f.name);if(/(^|\/)_Serato_/i.test(p))return /(^|\/)_Serato_\/Subcrates\/$/i.test(p)&&/\.crate$/i.test(f.name);return /\.(m3u8?|pls|nml|xml)$/i.test(f.name)}).slice(0,400).map(f=>({name:f.name,path:rp(f),file:f})).concat(USB.plx);
+  USB.st='ok';await plParseAll();usbUI();toast(USB.name+': '+USB.files.length+' lagu'+(USB.pls.length?' · '+USB.pls.length+' playlist':''))});
+$('#uPl').addEventListener('change',e=>{USB.plSel=e.target.value===''?'':+e.target.value;$('#uq').value='';usbUI();$('#uList').scrollTop=0});
+$('#uPlImp').addEventListener('click',usbPlImport);
+$('#uPlFile').addEventListener('click',e=>{e.preventDefault();$('#uPlIn').click()});
+$('#uPlIn').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';plFromFiles(f)});
 $('#uList').addEventListener('click',async e=>{const b=e.target.closest('[data-u]');if(!b)return;const f=await usbFile(+b.dataset.u);if(!f)return;
   const a=addFiles([f]);if(!a[0])return;if(b.dataset.a==='pl')return toast('Ditambahkan ke Pustaka: '+a[0].name);wantLoad(a[0],+b.dataset.d,true)});
 function openLayer(id){closeLayers();$('#'+id).classList.add('on')}
@@ -2323,7 +2431,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17f';const ERRLOG=[];
+const APPV='2026-12-17g';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
