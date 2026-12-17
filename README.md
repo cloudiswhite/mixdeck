@@ -72,7 +72,7 @@ STEM AI memakai model **HT-Demucs v4** untuk memisahkan stem dengan kualitas jau
 - Model (±173 MB) diunduh sekali saja di pemakaian pertama, lalu disimpan di browser.
 - Setiap lagu diproses di latar sekali saja saat dimuat ke deck. Selama prosesnya belum selesai, pad STEM memakai STEM DSP, lalu otomatis pindah ke AI.
 
-File model ada di folder `ai/` (8 file `htdemucs-v1.part1` sampai `part8`, masing-masing ±22 MB). Folder ini harus berada di samping `index.html`.
+File model ada di folder `ai/` (20 file `htdemucs-v1.part1` sampai `part20`, masing-masing ±9 MB). Folder ini harus berada di samping `index.html`.
 
 ---
 
@@ -90,7 +90,7 @@ Preset bisa dipilih manual di **Audio › Controller DJ (MIDI)**. Untuk controll
 
 ```
 index.html      aplikasi lengkap (HTML, CSS, JavaScript dalam satu file)
-ai/             model STEM AI (htdemucs-v1.part1 … part8 + README.txt)
+ai/             model STEM AI (htdemucs-v1.part1 … part20 + README.txt)
 README.md       dokumen ini
 ```
 
