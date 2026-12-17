@@ -720,7 +720,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <label>Sample rate<select id="cSr"><option value="auto">Otomatis (sesuai perangkat)</option><option value="44100">44,1 kHz</option><option value="48000">48 kHz</option><option value="88200">88,2 kHz</option><option value="96000">96 kHz (high-res)</option></select></label>
   <label>Kualitas proses<select id="cPerf"><option value="auto">Otomatis (menyesuaikan perangkat)</option><option value="high">Tinggi</option><option value="eco">Hemat (HP lama)</option></select></label>
   <label>Latensi / buffer<select id="cLat"><option value="interactive">Rendah (responsif)</option><option value="balanced">Seimbang</option><option value="playback">Aman (anti putus di HP lambat)</option></select></label>
-  <label>Limiter master (cegah clipping)<input type="checkbox" id="cLim"></label>
+  <label>Limiter master -1 dBFS (jika dimatikan tetap ada pengaman anti-pecah di -0.3 dBFS)<input type="checkbox" id="cLim"></label>
   <h3>Tampilan</h3>
   <label>Tampilkan huruf shortcut keyboard di tombol<input type="checkbox" id="cKbh"></label>
   <h3>Mixer (DJM)</h3>
@@ -1258,7 +1258,8 @@ function ensure(){
   try{ctx=new AC(o)}catch(e){ctx=new AC({latencyHint:cfg.lat})}
   const g=()=>ctx.createGain();
   M.bus=g();M.fxDry=g();M.pre=g();M.vol=g();M.out=g();M.cue=g();M.smp=g();
-  M.lim=ctx.createDynamicsCompressor();M.lim.threshold.value=-1;M.lim.knee.value=0;M.lim.ratio.value=20;M.lim.attack.value=.001;M.lim.release.value=.08;
+  /* fallback until (or if no) AudioWorklet: DynamicsCompressor; replaced by the look-ahead worklet limiter in limUp() */
+  M.lim=ctx.createDynamicsCompressor();M.lim.threshold.value=-3;M.lim.knee.value=0;M.lim.ratio.value=20;M.lim.attack.value=.003;M.lim.release.value=.25;
   M.spl=ctx.createChannelSplitter(2);M.anL=ctx.createAnalyser();M.anR=ctx.createAnalyser();M.anL.fftSize=M.anR.fftSize=512;
   M.bus.connect(M.fxDry);M.fxDry.connect(M.pre);M.smp.connect(M.pre);M.pre.connect(M.vol);M.lim.connect(M.out);
   M.out.connect(M.spl);M.spl.connect(M.anL,0);M.spl.connect(M.anR,1);
@@ -1266,7 +1267,7 @@ function ensure(){
   M.monoM=mono();M.monoH=mono();M.merge=ctx.createChannelMerger(2);M.hpCue=g();M.hpMain=g();M.hpLvl=g();
   M.monoM.connect(M.merge,0,1);M.cue.connect(M.hpCue);M.hpCue.connect(M.hpLvl);M.hpMain.connect(M.hpLvl);M.hpLvl.connect(M.monoH);M.monoH.connect(M.merge,0,0);
   M.mic=g();M.mic.gain.value=0;M.mic.connect(M.pre);M.boothG=g();M.boothG.gain.value=cfg.boothLvl;M.out.connect(M.boothG);
-  limRoute();route();decks.forEach(d=>d.build());BF.build();applyMaster();applyXF();makeSamples();
+  limRoute();route();decks.forEach(d=>d.build());BF.build();applyMaster();applyXF();makeSamples();vwLoad().then(limUp,()=>{});
   if(ctx.state!=='running')ctx.resume().catch(()=>{});keepAlive();
   updStat();if(cfg.booth)setTimeout(boothApply,0);return ctx;
 }
@@ -1285,7 +1286,14 @@ let boothEl=null;async function boothApply(){if(!ctx)return;const id=cfg.booth;
 async function listOutputs(){const sel=$('#cBooth');if(!sel||!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices)return;
   try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput'&&d.deviceId!=='default');
     sel.innerHTML='<option value="">Mati</option>'+ds.map((d,i)=>'<option value="'+esc(d.deviceId)+'">'+esc(d.label||'Output '+(i+1))+'</option>').join('');sel.value=cfg.booth||''}catch(e){}}
-function limRoute(){if(!ctx)return;try{M.vol.disconnect()}catch(e){}M.vol.connect(cfg.lim?M.lim:M.out)}
+function limUp(){if(M.limW||!ctx)return;try{
+  const mk=()=>{const n=new AudioWorkletNode(ctx,'mlim',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers'});n.reduction=0;
+    n.port.onmessage=e=>{n.reduction=20*Math.log10(Math.max(1e-6,e.data))};return n};
+  const old=M.lim;M.limW=mk();M.lim=M.limW;M.lim.connect(M.out);limRoute();try{old.disconnect()}catch(e){}
+  /* headphone (split cue) path gets its own limiter: cue level goes up to +3 dB */
+  M.hpLim=mk();M.hpLim.port.postMessage({c:.966});M.hpLvl.disconnect();M.hpLvl.connect(M.hpLim);M.hpLim.connect(M.monoH)}catch(e){}}
+/* the worklet limiter always stays in the path: 'off' only raises its ceiling to -0.3 dBFS (pure clip protection) */
+function limRoute(){if(!ctx)return;try{M.vol.disconnect()}catch(e){}if(M.limW){M.limW.port.postMessage({c:cfg.lim?.891:.966});M.vol.connect(M.limW)}else M.vol.connect(cfg.lim?M.lim:M.out)}
 function route(){
   if(!ctx)return;
   try{M.out.disconnect()}catch(e){}try{M.merge.disconnect()}catch(e){}
@@ -1304,7 +1312,7 @@ const unlock=()=>{if(!document.body.classList.contains('remote'))ensure()};
 ['pointerup','touchend','click','keydown'].forEach(n=>document.addEventListener(n,unlock,true));
 function updStat(){const s=$('#stat');if(!ctx){return}
   const ol=ctx.outputLatency||0,bl=ctx.baseLatency||0;
-  s.textContent='Aktif: '+ctx.sampleRate+' Hz · pipeline 32-bit float · latensi ±'+Math.round((ol+bl)*1000)+' ms · limiter '+(cfg.lim?'on':'off')+' · rekam '+({wav24:'WAV 24-bit',wav32:'WAV 32-bit float',webm:'terkompresi'})[cfg.rec]}
+  s.textContent='Aktif: '+ctx.sampleRate+' Hz · pipeline 32-bit float · latensi ±'+Math.round((ol+bl)*1000)+' ms · limiter '+(cfg.lim?'on (-1 dBFS)':'pengaman (-0.3 dBFS)')+' · rekam '+({wav24:'WAV 24-bit',wav32:'WAV 32-bit float',webm:'terkompresi'})[cfg.rec]}
 
 /* ---------- Beat FX ---------- */
 const BEATS=[1/16,1/8,1/4,1/2,3/4,1,2,4,8,16,32],BEATL=['1/16','1/8','1/4','1/2','3/4','1','2','4','8','16','32'];
@@ -1621,13 +1629,36 @@ run(iL,iR,oL,oR){const n=oL.length;
         oL[k]=l;oR[k]=q;if(++this.ri>=E)this.ri=F}}}
   else{const x=this.cx,bits=Math.round(14-x*12),hold=1+Math.floor(x*x*28),q=Math.pow(2,bits-1);
     for(let k=0;k<n;k++){const a=iL?iL[k]:0,b=iR?iR[k]:a;if(this.cnt++%hold===0){this.hL=Math.round(a*q)/q;this.hR=Math.round(b*q)/q}oL[k]=this.hL;oR[k]=this.hR}}}}
+/* Master / headphone brick-wall limiter (worklet 'mlim'). 3 ms look-ahead, stereo-linked:
+   required gain -> min over the look-ahead window -> 25 ms hold, then 200 ms release -> 3 ms box smoothing,
+   audio delayed by the same 3 ms, so the gain is already down when a peak arrives (no overs, no clipping).
+   The hold keeps the gain steady across bass cycles, which is what made the old DynamicsCompressor
+   (1 ms attack, 80 ms release, auto make-up gain) distort and still let peaks through above 0 dBFS.
+   Also replaces NaN/Inf with silence so a broken effect can never blow up the output. */
+function LimCore(sr){const L=this.L=Math.max(16,Math.round(.003*sr)),W=L+1;this.c=.891;this.dL=new Float32Array(W);this.dR=new Float32Array(W);this.di=0;
+  this.qv=new Float32Array(W);this.qt=new Float64Array(W);this.qh=0;this.qn=0;this.t=0;this.e=1;this.hc=0;this.H=Math.round(.025*sr);this.rc=1-Math.exp(-1/(.2*sr));
+  this.bx=new Float32Array(L).fill(1);this.bi=0;this.bs=L;this.mg=1}
+LimCore.prototype.run=function(iL,iR,oL,oR){const n=oL.length,L=this.L,W=L+1,c=this.c,qv=this.qv,qt=this.qt,dL=this.dL,dR=this.dR,bx=this.bx;
+  let di=this.di,qh=this.qh,qn=this.qn,t=this.t,e=this.e,hc=this.hc,bi=this.bi,bs=this.bs,mg=this.mg;
+  for(let k=0;k<n;k++){let a=iL?iL[k]:0,b=iR?iR[k]:a;if(!(a-a===0))a=0;if(!(b-b===0))b=0;
+    const pk=Math.max(a<0?-a:a,b<0?-b:b),r=pk>c?c/pk:1;
+    while(qn>0&&qv[(qh+qn-1)%W]>=r)qn--;const j=(qh+qn)%W;qv[j]=r;qt[j]=t;qn++;while(t-qt[qh]>L){qh=(qh+1)%W;qn--}
+    const h=qv[qh];if(h<e*1.005){if(h<e)e=h;hc=this.H}else if(hc>0)hc--;else e+=(h-e)*this.rc;
+    bs+=e-bx[bi];bx[bi]=e;if(++bi>=L)bi=0;const g=bs/L;if(g<mg)mg=g;
+    const ya=dL[di]*g,yb=dR[di]*g;dL[di]=a;dR[di]=b;if(++di>=W)di=0;
+    oL[k]=ya>1?1:ya<-1?-1:ya;oR[k]=yb>1?1:yb<-1?-1:yb;t++}
+  if((t&0xffff)<n){bs=0;for(let i=0;i<L;i++)bs+=bx[i]}
+  this.di=di;this.qh=qh;this.qn=qn;this.t=t;this.e=e;this.hc=hc;this.bi=bi;this.bs=bs;this.mg=mg};
+const QBW=-3.0103;
 let VW=null;
 function vwLoad(){if(VW)return VW;
   const src=VCore.toString()+['msg','run','rd','pvSetup','pvInit','pvHop','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
   'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=6){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0,currentTime+128/sampleRate])}return true}}registerProcessor("veng",P);'+
   '\n'+FxCore.toString()+'\nclass FP extends AudioWorkletProcessor{constructor(){super();this.c=new FxCore(sampleRate);this.port.onmessage=e=>this.c.msg(e.data)}'+
-  'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);return true}}registerProcessor("bfxp",FP);';
+  'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);return true}}registerProcessor("bfxp",FP);'+
+  '\n'+LimCore.toString()+'\nLimCore.prototype.run='+LimCore.prototype.run.toString()+';\nclass LP extends AudioWorkletProcessor{constructor(){super();this.c=new LimCore(sampleRate);this.n=0;this.port.onmessage=e=>{if(e.data.c)this.c.c=e.data.c}}'+
+  'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);if(++this.n>=30){this.n=0;this.port.postMessage(this.c.mg);this.c.mg=1}return true}}registerProcessor("mlim",LP);';
   VW=new Promise((res,rej)=>{try{if(!ctx.audioWorklet)return rej();const u=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));ctx.audioWorklet.addModule(u).then(res,rej)}catch(e){rej(e)}});
   return VW}
 const RELT={fast:.03,normal:.09,slow:.35};
@@ -1645,7 +1676,9 @@ constructor(i){
   this.ui();
 }
 build(){
-  const c=ctx,g=()=>c.createGain(),bq=(t,f,q)=>{const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q??.707;return b},Q=Math.SQRT1_2;
+  /* Web Audio lowpass/highpass Q is in dB: Butterworth (0.7071) is -3.0103 dB. With Q=0.7071 "dB" (= 1.085 linear) the
+     isolator crossovers summed to +4..+7 dB bumps at 220 Hz and 2.6 kHz with the EQ flat. */
+  const c=ctx,g=()=>c.createGain(),bq=(t,f,q)=>{const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q??QBW;return b},Q=QBW;
   this.src=c.createMediaElementSource(this.el);this.elG=g();this.trim=g();this.src.connect(this.elG);this.elG.connect(this.trim);
   const l1=bq('lowpass',220,Q),l2=bq('lowpass',220,Q),h1=bq('highpass',220,Q),h2=bq('highpass',220,Q),m1=bq('lowpass',2600,Q),m2=bq('lowpass',2600,Q),t1=bq('highpass',2600,Q),t2=bq('highpass',2600,Q);
   this.gLo=g();this.gMi=g();this.gHi=g();this.eqOut=g();
@@ -1688,7 +1721,7 @@ applyMx(){if(!this.trim)return;const m=this.mx,t=ctx.currentTime,T=.012,iso=cfg.
   this.trim.gain.setTargetAtTime(db(m.trim*12),t,T);this.gLo.gain.setTargetAtTime(iso(m.lo),t,T);this.gMi.gain.setTargetAtTime(iso(m.mid),t,T);this.gHi.gain.setTargetAtTime(iso(m.hi),t,T);
   this.fad.gain.setTargetAtTime(FCURVE[cfg.fcurve]?FCURVE[cfg.fcurve](m.fader):Math.pow(m.fader,1.6),t,T);this.cueG.gain.setTargetAtTime(m.cue?1:0,t,T);this.applyColor()}
 applyColor(){if(!this.lp)return;const c=this.mx.color,a=Math.abs(c),T=ctx.currentTime,s=(p,v)=>p.setTargetAtTime(v,T,.015),ty=X.color,pr=X.cprm,act=a>.02;
-  let lp=22000,hp=10,lq=.707,hq=.707,cd=1,cw=0,sp=0,dbs=0,ng=0;
+  let lp=22000,hp=10,lq=QBW,hq=QBW,cd=1,cw=0,sp=0,dbs=0,ng=0;
   const filt=(amt,q)=>{if(c<0){lp=20000*Math.pow(120/20000,amt);lq=q}else{hp=20*Math.pow(7000/20,amt);hq=q}};
   if(act){
     if(ty==='filter')filt(a,.7+pr*12);
@@ -2431,7 +2464,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17g';const ERRLOG=[];
+const APPV='2026-12-17h';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
