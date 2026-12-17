@@ -817,13 +817,13 @@ document.addEventListener('pointerdown',e=>{
   e.stopPropagation();e.preventDefault();pending=t.dataset.mid;
   $$('.learnsel').forEach(x=>x.classList.remove('learnsel'));t.classList.add('learnsel');toast('Gerakkan kontrol MIDI untuk: '+pending);
 },true);
-function onMidi(ev){
+function onMidi(ev,pid){
   const [st,d1,d2=0]=ev.data;const ty=st&0xF0,ch=st&15;if(ty<0x80||ty>0xE0)return;
   const key=(ty===0x80?0x90:ty)+'-'+ch+'-'+d1;
   const on=(ty===0x90&&d2>0)||(ty===0xB0&&d2>63);
   if(pending){const p=pending;if(/^jog[AB]$/.test(p)&&ty===0x90){midiMap[key]='jogTouch'+p.slice(-1);LS.set('midi',midiMap);toast('Sentuhan jog terpetakan. Sekarang putar jog-nya.');return}
     midiMap[key]=p;LS.set('midi',midiMap);toast('Terpetakan: '+p);$$('.learnsel').forEach(x=>x.classList.remove('learnsel'));pending=null;return}
-  const s=CT.ports.get(ev.target&&ev.target.id)||CT.ports.get('_')||{preset:null,map:new Map(),msb:{}};
+  const s=CT.ports.get(pid)||CT.ports.get(ev.target&&ev.target.id)||[...CT.ports.values()].find(x=>x.preset)||{preset:null,map:new Map(),msb:{}};
   const mk=midiMap[key];if(mk){ctrlAct(s,mk,0,ty,d2,on);return}
   const e=s.map&&s.map.get((ty===0x80?(0x90|ch):st)+':'+d1);if(e)ctrlAct(s,e.a,e.fl,ty,d2,on)
 }
@@ -2150,7 +2150,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-16w';const ERRLOG=[];
+const APPV='2026-12-17a';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
@@ -2453,8 +2453,8 @@ function ctrlBind(inp){const ov=(cfg.ctrl||{})[inp.name];let p=null;
   if(p&&out){const L=st.leds;for(const[s,n,a,on,off]of p.o||[])if(!L.has(s+':'+n))L.set(s+':'+n,{a,s,n,on,off,v:-1});
     for(const[s,n,a]of p.c){const m=a.match(/^(play|cue|sync|pfl|hc[1-8]|masterTempo|slip|quant|vinyl|loop)([AB])$/);if(m&&(s&0xF0)===0x90&&![...L.values()].some(l=>l.a===a))L.set(s+':'+n,{a,s,n,on:127,off:0,v:-1})}}
   return st}
-function ctrlRebind(){if(!midiAcc)return;CT.ports.clear();for(const inp of midiAcc.inputs.values()){inp.onmidimessage=onMidi;if(inp.state!=='disconnected')ctrlBind(inp)}ctrlUI()}
-async function midiInit(silent){if(midiAcc)return true;if(!navigator.requestMIDIAccess){if(!silent)toast('Browser ini tidak mendukung Web MIDI. Pakai Chrome atau Edge di laptop/PC.');return false}
+function ctrlRebind(){if(!midiAcc)return;CT.ports.clear();for(const inp of midiAcc.inputs.values()){const id=inp.id;inp.onmidimessage=e=>onMidi(e,id);if(inp.state!=='disconnected')ctrlBind(inp)}ctrlUI()}
+async function midiInit(silent){if(midiAcc)return true;if(!navigator.requestMIDIAccess){if(!silent)toast(/iPad|iPhone|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1?'Safari di iPad/iPhone belum mendukung controller MIDI. Buka Mixdeck lewat app "Web MIDI Browser" (App Store), atau pakai Chrome di laptop/Android.':'Browser ini tidak mendukung Web MIDI. Pakai Chrome atau Edge di laptop/PC.',6000);return false}
   try{midiAcc=await navigator.requestMIDIAccess({sysex:false})}catch(e){if(!silent)toast('Akses MIDI ditolak. Izinkan MIDI di ikon gembok di address bar.');return false}
   await ctrlPresets();ctrlRebind();
   const names=()=>[...CT.ports.values()].map(s=>s.name+(s.preset?' ('+s.preset.n+')':' (belum ada preset, pakai MIDI learn)'));
@@ -2503,7 +2503,7 @@ ctrlUI();
 (async()=>{try{const q=navigator.permissions&&await navigator.permissions.query({name:'midi'});if(q&&q.state==='granted'){midiInit(true);return}}catch(e){}
   if(navigator.requestMIDIAccess&&!matchMedia('(pointer:coarse)').matches)addEventListener('pointerdown',()=>midiInit(true),{once:true})})();
 $('#bMidi').addEventListener('click',async()=>{
-  if(!midiAcc&&!(await midiInit(false)))return;
+  if(!midiAcc){if(!(await midiInit(false)))return;if([...CT.ports.values()].some(x=>x.preset))return}
   learn=!learn;$('#bMidi').classList.toggle('on',learn);document.body.classList.toggle('learning',learn);
   if(learn)toast('MIDI learn: ketuk kontrol di layar, lalu gerakkan kontrol di controller');else{pending=null;$$('.learnsel').forEach(x=>x.classList.remove('learnsel'))}});
 
