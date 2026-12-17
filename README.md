@@ -32,6 +32,7 @@ Aplikasi DJ berbasis web dengan dua deck bergaya CDJ dan mixer bergaya DJM. Semu
 - Playlist, pencarian, filter BPM/kunci yang cocok dengan deck yang sedang diputar, dan riwayat lagu (bisa diekspor).
 - Streaming dari Audius, Jamendo, atau URL langsung.
 - **USB / flashdisk** seperti slot USB di CDJ: pilih flashdisk sekali, lalu di Chrome/Edge lagunya terbaca otomatis setiap kali flashdisk dicolok. Lagu bisa langsung dimuat ke deck 1/2.
+- **Playlist dari aplikasi DJ lain** di flashdisk/folder: rekordbox (ekspor USB `PIONEER/rekordbox/export.pdb` atau file XML), Serato (`_Serato_/Subcrates/*.crate`), Traktor (`.nml`) dan M3U/M3U8/PLS. Lagunya bisa dimuat ke deck atau playlist-nya diimpor ke Pustaka. Engine DJ dan database rekordbox 6/7 (`exportLibrary.db`) belum didukung.
 
 ### Controller dan perangkat
 - **Controller DJ MIDI plug-and-play**: sekitar 97 model dikenali otomatis (Pioneer DDJ, CDJ mode MIDI, Numark, Hercules, Denon, Reloop, Roland, dll). Untuk merek lain tersedia MIDI learn.
