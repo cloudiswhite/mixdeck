@@ -1271,7 +1271,7 @@ function ensure(){
   M.monoM=mono();M.monoH=mono();M.merge=ctx.createChannelMerger(2);M.hpCue=g();M.hpMain=g();M.hpLvl=g();
   M.monoM.connect(M.merge,0,1);M.cue.connect(M.hpCue);M.hpCue.connect(M.hpLvl);M.hpMain.connect(M.hpLvl);M.hpLvl.connect(M.monoH);M.monoH.connect(M.merge,0,0);
   M.mic=g();M.mic.gain.value=0;M.mic.connect(M.pre);M.boothG=g();M.boothG.gain.value=cfg.boothLvl;
-  limRoute();route();decks.forEach(d=>d.build());BF.build();applyMaster();applyXF();makeSamples();vwLoad().then(limUp,()=>{});
+  limRoute();route();decks.forEach(d=>d.build());BF.build();applyMaster();applyXF();makeSamples();vwLoad().then(limUp,()=>{});ctxWatch();
   if(ctx.state!=='running')ctx.resume().catch(()=>{});keepAlive();
   updStat();if(cfg.booth)setTimeout(boothApply,0);if(cfg.outMain||cfg.outHp)setTimeout(()=>outApply(true),0);return ctx;
 }
@@ -1294,9 +1294,23 @@ async function listOutputs(){const sel=$('#cBooth');if(!sel||!navigator.mediaDev
     keep(sel,cfg.booth,'<option value="">Mati</option>');keep($('#cOutM'),cfg.outMain,'<option value="">Bawaan sistem</option>');
     const mc=ctx?ctx.destination.maxChannelCount:2;
     keep($('#cOutH'),cfg.outHp==='ch34'?'':cfg.outHp,'<option value="">Mati</option><option value="ch34">Channel 3-4 output master (controller 4 channel'+(ctx?mc>=4?', tersedia':', master sekarang '+mc+' ch':'')+')</option>');if(cfg.outHp==='ch34')$('#cOutH').value='ch34'}catch(e){}}
+const AERR=[];
+/* if the limiter worklet ever fails, the master must not go silent: route around it */
+function limBypass(){try{M.vol.disconnect()}catch(e){}M.lim=ctx.createDynamicsCompressor();M.lim.threshold.value=-3;M.lim.knee.value=0;M.lim.ratio.value=20;M.lim.attack.value=.003;M.lim.release.value=.25;M.lim.connect(M.out);M.limW=null;M.vol.connect(M.lim);
+  if(M.hpLim){try{M.hpLvl.disconnect()}catch(e){}M.hpLim=null}route();toast('Limiter dipulihkan')}
+/* iOS/Safari (and Chrome when the device changes) can suspend or "interrupt" the AudioContext: a phone call, Siri, another
+   app, a route change, or starting a media element. Nothing used to resume it, so the sound just disappeared. */
+let ctxWarn=0;
+function ctxWatch(){if(!ctx||ctxWatch.on)return;ctxWatch.on=true;
+  const kick=()=>{if(ctx.state!=='running'&&ctx.state!=='closed'){ctx.resume().catch(()=>{});keepAlive()}};
+  ctx.addEventListener('statechange',()=>{AERR.push('ctx '+ctx.state+' '+new Date().toLocaleTimeString());if(ctx.state!=='running'&&ctx.state!=='closed'){kick();setTimeout(()=>{if(ctx.state!=='running'&&decks.some(d=>d.playing)&&Date.now()-ctxWarn>4000){ctxWarn=Date.now();toast('Suara dihentikan sistem. Ketuk layar untuk melanjutkan.')}},600)}});
+  ['pointerdown','touchend','keydown'].forEach(ev=>addEventListener(ev,kick,true));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)kick()});
+  setInterval(()=>{if(ctx.state!=='running'&&ctx.state!=='closed'&&decks.some(d=>d.playing))kick()},1000)}
 function limUp(){if(M.limW||!ctx)return;try{
   const mk=()=>{const n=new AudioWorkletNode(ctx,'mlim',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers'});n.reduction=0;
-    n.port.onmessage=e=>{n.reduction=20*Math.log10(Math.max(1e-6,e.data))};return n};
+    n.port.onmessage=e=>{if(e.data&&e.data.err){AERR.push('lim: '+e.data.err);return}n.reduction=20*Math.log10(Math.max(1e-6,e.data))};
+    n.onprocessorerror=()=>{AERR.push('lim processorerror');limBypass()};return n};
   const old=M.lim;M.limW=mk();M.lim=M.limW;M.lim.connect(M.out);limRoute();try{old.disconnect()}catch(e){}
   /* headphone (split cue) path gets its own limiter: cue level goes up to +3 dB */
   M.hpLim=mk();M.hpLim.port.postMessage({c:.966});M.hpLvl.disconnect();M.hpLvl.connect(M.hpLim);route()}catch(e){}}
@@ -1696,11 +1710,11 @@ let VW=null;
 function vwLoad(){if(VW)return VW;
   const src=VCore.toString()+['msg','run','rd','pvSetup','pvInit','pvHop','stInit','stBands','fft','stFrame','stRun','rp'].map(k=>'\nVCore.prototype.'+k+'='+VCore.prototype[k].toString()+';').join('')+'\n'+
   'class P extends AudioWorkletProcessor{constructor(){super();this.c=new VCore(sampleRate);this.n=0;this.port.onmessage=e=>{const m=e.data;if(Array.isArray(m))m.forEach(x=>this.c.msg(x));else this.c.msg(m)}}'+
-  'process(i,o){const out=o[0];this.c.run(out[0],out[1]||out[0]);if(++this.n>=6){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0,currentTime+128/sampleRate])}return true}}registerProcessor("veng",P);'+
+  'process(i,o){const out=o[0];try{this.c.run(out[0],out[1]||out[0])}catch(e){out.forEach(c=>c.fill(0));this.c.on=false;if(!this.er){this.er=1;this.port.postMessage({err:String(e&&e.stack||e)})}}if(++this.n>=6){this.n=0;this.port.postMessage([this.c.rp(),this.c.v,this.c.on?1:0,currentTime+128/sampleRate])}return true}}registerProcessor("veng",P);'+
   '\n'+FxCore.toString()+'\nclass FP extends AudioWorkletProcessor{constructor(){super();this.c=new FxCore(sampleRate);this.port.onmessage=e=>this.c.msg(e.data)}'+
   'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);return true}}registerProcessor("bfxp",FP);'+
   '\n'+LimCore.toString()+'\nLimCore.prototype.run='+LimCore.prototype.run.toString()+';\nclass LP extends AudioWorkletProcessor{constructor(){super();this.c=new LimCore(sampleRate);this.n=0;this.port.onmessage=e=>{if(e.data.c)this.c.c=e.data.c}}'+
-  'process(i,o){const a=i[0]||[],out=o[0];this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0]);if(++this.n>=30){this.n=0;this.port.postMessage(this.c.mg);this.c.mg=1}return true}}registerProcessor("mlim",LP);';
+  'process(i,o){const a=i[0]||[],out=o[0];try{this.c.run(a[0]||null,a[1]||a[0]||null,out[0],out[1]||out[0])}catch(e){/* never go silent: pass audio through clamped */for(let ch=0;ch<out.length;ch++){const x=a[ch]||a[0];for(let k=0;k<out[ch].length;k++){const v=x?x[k]:0;out[ch][k]=v>.97?.97:v<-.97?-.97:v===v?v:0}}if(!this.er){this.er=1;this.port.postMessage({err:String(e&&e.stack||e)})}}if(++this.n>=30){this.n=0;this.port.postMessage(this.c.mg);this.c.mg=1}return true}}registerProcessor("mlim",LP);';
   VW=new Promise((res,rej)=>{try{if(!ctx.audioWorklet)return rej();const u=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));ctx.audioWorklet.addModule(u).then(res,rej)}catch(e){rej(e)}});
   return VW}
 const RELT={fast:.03,normal:.09,slow:.35};
@@ -1738,13 +1752,19 @@ build(){
   this.fad=g();this.xf=g();this.cueG=g();this.cueG.gain.value=0;this.an=c.createAnalyser();this.an.fftSize=512;
   this.chOut.connect(this.fad);this.fad.connect(this.xf);this.xf.connect(M.bus);this.xf.connect(this.an);this.chOut.connect(this.cueG);this.cueG.connect(M.cue);
   this.engG=g();this.engG.connect(this.trim);this.eq=[];this.engReady=false;
-  vwLoad().then(()=>{this.eng=new AudioWorkletNode(c,'veng',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
-    this.eng.port.onmessage=e=>{const m=e.data,S=this.S;S.p=m[0];S.v=m[1];S.ct=m[3];S.rt=S.cr=performance.now()};this.eng.connect(this.engG);this.engMode='worklet';this.engUp()})
+  this.mkEng()
   .catch(()=>{const core=this.core=new VCore(c.sampleRate),sp=this.eng=c.createScriptProcessor(512,0,2);
     sp.onaudioprocess=e=>{core.run(e.outputBuffer.getChannelData(0),e.outputBuffer.getChannelData(1));const S=this.S;S.p=core.rp();S.v=core.v;S.ct=e.playbackTime+e.outputBuffer.duration;S.rt=S.cr=performance.now()};
     sp.connect(this.engG);this.engMode='script';this.engUp()});
   this.applyMx();
 }
+mkEng(){const c=ctx;return vwLoad().then(()=>{this.eng=new AudioWorkletNode(c,'veng',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
+    this.eng.onprocessorerror=()=>{AERR.push('veng'+this.N+' processorerror');this.engRecover()};
+    this.eng.port.onmessage=e=>{const m=e.data,S=this.S;if(!Array.isArray(m)){if(m&&m.err){AERR.push('veng'+this.N+': '+m.err);this.engRecover()}return}S.p=m[0];S.v=m[1];S.ct=m[3];S.rt=S.cr=performance.now()};this.eng.connect(this.engG);this.engMode='worklet';this.engUp()})}
+/* the deck engine crashed (should never happen): build a fresh one, reload the audio and carry on playing */
+engRecover(){if(this._rcv&&performance.now()-this._rcv<3000)return;this._rcv=performance.now();const p=this.epos?this.epos():this.pos(),was=this.playing;
+  try{this.eng.disconnect()}catch(e){}this.engHas=false;this.engReady=false;this.engWant=true;this.S.on=false;this.S.mode=null;this._cp=null;this.mkEng().catch(()=>{});
+  const go=()=>{if(!this.engHas){setTimeout(go,50);return}this.seek&&this.seek(p);if(was&&this.playing)this.engStart('play',this.curRate(),this.curRate(),.002)};setTimeout(go,50)}
 engUp(){this.engReady=true;this.ep({t:'q',pv:QS.pv});if(this.buf&&this.engWant)this.engBuf(true);const q=this.eq;this.eq=[];q.forEach(m=>this.ep(m))}
 ep(m){if(!this.engReady){this.eq.push(m);return}if(this.core)(Array.isArray(m)?m:[m]).forEach(x=>this.core.msg(x));else this.eng.port.postMessage(m)}
 engBuf(sync){const b=this.buf;if(!b||this.engHas)return;
@@ -1848,7 +1868,7 @@ uiPlay(){const p=this.$.ply;p.classList.toggle('on',this.playing);p.classList.to
   this.$.cue.classList.toggle('on',!this.playing&&!!this.ld&&Math.abs(this.pos()-this.cue)<.06)}
 uiSync(){this.$.sync.classList.toggle('on',this.sync);this.flag('fsy',this.sync)}
 flag(c,on){const f=this.root.querySelector('.'+c);if(f)f.classList.toggle('on',on)}
-play(){ensure();if(this.slipA&&!this.S.on&&!this.loop.on){const g=this.slipEnd();if(g!=null)this.seek(g)}if(!this.playing)this.pst=performance.now();this.playing=true;clearTimeout(this._ht);const tr=this.track;this._ht=setTimeout(()=>{if(this.playing&&this.track===tr)HIST.add(tr)},10000);if(!this.S.on){if(this.buf&&this.engG)this.engStart('play',this.curRate(),this.curRate(),.002);else this.el.play().catch(()=>{})}else if(this.S.mode==='fling'){this.S.mode='play';this.ep({t:'mot',mode:'play',tv:this.curRate(),k:.002})}this.syncLoopEngine();this.uiPlay()}
+play(){ensure();if(this.S.on&&(this.S.mode==='brake'||this.S.mode==='spin')){this.playing=true;this.engStop(true);this.uiPlay();return}if(this.slipA&&!this.S.on&&!this.loop.on){const g=this.slipEnd();if(g!=null)this.seek(g)}if(!this.playing)this.pst=performance.now();this.playing=true;clearTimeout(this._ht);const tr=this.track;this._ht=setTimeout(()=>{if(this.playing&&this.track===tr)HIST.add(tr)},10000);if(!this.S.on){if(this.buf&&this.engG)this.engStart('play',this.curRate(),this.curRate(),.002);else this.el.play().catch(()=>{})}else if(this.S.mode==='fling'){this.S.mode='play';this.ep({t:'mot',mode:'play',tv:this.curRate(),k:.002})}this.syncLoopEngine();this.uiPlay()}
 pause(){const sl=this.slipOn&&this.playing&&!this.slipA&&!this.busy();if(this.S.on)this.engStop(false);if(sl)this.slipBegin();this.playing=false;this.el.pause();this.syncLoopEngine();this.uiPlay()}
 togglePlay(){if(!this.ld)return toast('Muat lagu dulu ke deck '+this.N);
   if(this.S.on&&(this.S.mode==='brake'||this.S.mode==='spin')){this.playing=true;this.engStop(true);this.uiPlay();return}
@@ -2506,12 +2526,12 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17j';const ERRLOG=[];
+const APPV='2026-12-17k';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
   return ['Mixdeck versi '+APPV,'URL: '+location.href.split('#')[0],'Browser: '+navigator.userAgent,'Layar: '+innerWidth+'x'+innerHeight+' @'+(window.devicePixelRatio||1)+'x'+(b.classList.contains('ph')?' (HP, tampilan '+(b.dataset.v||'-')+')':' (desktop)'),
-    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Lagu di library: '+tracks.length,'Kualitas: '+(cfg.perf||'auto')+', level '+QS.lvl+'/'+QS.max+(QS.why?' ('+QS.why+')':''),fpsInfo(),d,PERF?'Tes kelancaran:\n'+PERF:'','Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
+    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Kejadian audio: '+(AERR.length?AERR.slice(-8).join(' | '):'-'),'Lagu di library: '+tracks.length,'Kualitas: '+(cfg.perf||'auto')+', level '+QS.lvl+'/'+QS.max+(QS.why?' ('+QS.why+')':''),fpsInfo(),d,PERF?'Tes kelancaran:\n'+PERF:'','Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
 function fpsInfo(){if(FST.length<30)return 'Frame: -';const s=[...FST].sort((a,b)=>a-b),m=s[s.length>>1],j=[...FJ].sort((a,b)=>a-b);
   return 'Frame: '+(1000/m).toFixed(0)+' fps, terlambat '+FST.filter(x=>x>m*1.6).length+'/'+FST.length+', terlama '+s[s.length-1].toFixed(0)+' ms, JS '+(j[j.length>>1]||0).toFixed(1)+'/'+(j[j.length-1]||0).toFixed(1)+' ms'}
 /* on-device smoothness test: switches parts of the per-frame work off one by one and counts late frames, so a report
