@@ -720,6 +720,8 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <label>Level booth<input type="range" id="cBoothL" min="0" max="1" step="0.01"></label>
   <h3>Analisis</h3>
   <label>Rentang BPM<select id="cBpr"><option value="auto">Otomatis</option><option value="58-115">58-115 (hip-hop, R&amp;B, slow)</option><option value="78-155">78-155 (umum)</option><option value="88-175">88-175 (house, techno, DnB)</option><option value="98-195">98-195 (DnB, funkot, hardcore)</option></select></label>
+  <label>STEM AI (laptop)<select id="cStemAI"><option value="off">Mati: STEM DSP ringan</option><option value="on">Nyala: AI HT-Demucs (WebGPU)</option></select></label>
+  <p class="note">STEM AI memisahkan vokal, drum, bass dan instrumen jauh lebih bersih. Khusus Chrome/Edge di laptop/PC dengan WebGPU (disarankan RAM 8 GB ke atas, GPU terpisah atau Apple M). Model ±173 MB (folder ai di samping index.html) diunduh sekali lalu disimpan di browser. Lagu diproses di latar saat dimuat ke deck (sekali per lagu); sampai selesai, pad STEM memakai STEM DSP.</p>
   <h3>Jog / vinyl</h3>
   <label>Berat jog (audio per putaran)<select id="cSpr"><option value="1.2">Ringan: 1,2 detik</option><option value="1.8">Normal: 1,8 detik (vinyl 33)</option><option value="2.6">Berat: 2,6 detik</option></select></label>
   <label>Start platter saat jog dilepas<select id="cRel"><option value="fast">Cepat (CDJ)</option><option value="normal">Normal</option><option value="slow">Lambat (seperti turntable)</option></select></label>
@@ -807,7 +809,7 @@ const fmt=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=s-m*60;return m+':'+
 const fmt2=s=>{s=Math.max(0,s||0);const m=Math.floor(s/60),r=Math.floor(s-m*60);return m+':'+(r<10?'0':'')+r};
 const db=x=>Math.pow(10,x/20);
 let tT;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2600)};
-const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,micLvl:.7,bpr:'auto',perf:'auto'},LS.get('cfg',{}));
+const cfg=Object.assign({sr:'auto',lat:'interactive',lim:true,rec:'wav24',rel:'fast',autoCue:true,spr:1.8,eq:'iso',fcurve:'smooth',booth:'',boothLvl:.8,micLvl:.7,bpr:'auto',perf:'auto',stemAI:'off'},LS.get('cfg',{}));
 /* BPM range (like rekordbox/Serato): fold the detected tempo by x2 / x1/2 into the chosen range; the grid stays valid */
 function bpmR(b){if(!b||!cfg.bpr||cfg.bpr==='auto')return b;const [lo,hi]=cfg.bpr.split('-').map(Number);let k=0;while(b<lo&&k++<4)b*=2;while(b>hi&&k++<8)b/=2;return Math.round(b*100)/100}
 
@@ -1117,6 +1119,100 @@ function getStems(tr,buf){const k='stem3|'+tkey(tr);if(stemCache.has(k))return s
   const P=(async()=>{let r=await IDB.get(k);if(r&&r.m)return r;r=await stemAnalyze(buf);if(r)IDB.set(k,r);return r})().catch(()=>null);
   stemCache.set(k,P);P.then(r=>{if(!r)stemCache.delete(k)});return P}
 
+/* ---------- STEM AI (laptop): HT-Demucs v4 (Meta AI, MIT licence) exported to ONNX, run by onnxruntime-web on WebGPU
+   in a worker. Its 4 stems become fine time-frequency masks (256 bands, 11.6 ms) for the same real-time STEM engine,
+   so scratch, Master Tempo, key shift and the pads keep working. The model (~166 MB) downloads once into the browser
+   cache. Until it is ready the deck uses the light DSP stems, then switches over by itself. */
+/* model = 8 files of ~22 MB next to index.html (GitHub web upload limit is 25 MB per file): ai/htdemucs-v1.part1 … part8 */
+const AI_URL=[1,2,3,4,5,6,7,8].map(i=>'ai/htdemucs-v1.part'+i),AI_ORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+const aiCan=()=>!!(navigator.gpu&&window.Worker&&window.caches&&window.isSecureContext)&&!matchMedia('(pointer:coarse)').matches;
+const aiOn=()=>cfg.stemAI==='on'&&aiCan();
+function aiWorkerMain(){
+  let ort=null,sess=null,cur='',stop=0;
+  const SR=44100,NS=343980,OV=NS>>2,ST=NS-OV;
+  const say=(m,tr)=>postMessage(m,tr||[]);
+  /* url: one URL or a list of parts joined in order; kept in Cache Storage so it downloads once */
+  async function model(url,id){const us=[].concat(url),key=new URL(us[0]).href+(us.length>1?'#'+us.length:'');let c=null;try{c=await caches.open('mixdeck-ai')}catch(e){}
+    const hit=c&&await c.match(key);if(hit)return await hit.arrayBuffer();
+    const parts=[];
+    for(let q=0;q<us.length;q++){const res=await fetch(us[q],{mode:'cors'});if(!res.ok)throw new Error('model gagal diunduh (HTTP '+res.status+', '+us[q].split('/').pop()+')');
+      const tot=+res.headers.get('content-length')||0,rd=res.body.getReader();let n=0,lp=0;
+      for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;if(tot&&n-lp>tot/8){lp=n;say({id,ph:'dl',p:(q+n/tot)/us.length})}}}
+    const b=new Blob(parts);if(c)try{await c.put(key,new Response(b))}catch(e){}return await b.arrayBuffer()}
+  onmessage=async e=>{const d=e.data;if(d.t==='stop'){stop=d.id;return}
+    try{if(!ort){ort=await import(d.ort+'ort.webgpu.min.mjs');ort.env.wasm.wasmPaths=d.ort;ort.env.logLevel='error'}
+      if(d.reset)sess=null;
+      if(!sess||cur!==d.url.join()+d.gpu){say({id:d.id,ph:'dl',p:0});const ab=await model(d.url,d.id);say({id:d.id,ph:'init'});
+        let ep=d.gpu?'webgpu':'wasm';
+        try{sess=await ort.InferenceSession.create(ab,{executionProviders:[ep],graphOptimizationLevel:'all'})}
+        catch(x){if(ep==='wasm')throw x;ep='wasm';sess=await ort.InferenceSession.create(ab,{executionProviders:['wasm'],graphOptimizationLevel:'all'})}
+        cur=d.url.join()+d.gpu;say({id:d.id,ph:'ep',ep})}
+      const r=await sep(d);if(r)say({id:d.id,r},[r.m.buffer]);else say({id:d.id,err:'dibatalkan'})}
+    catch(x){say({id:d.id,err:String(x&&x.message||x)})}};
+  async function sep(d){const L=d.l,R=d.r,T=L.length,V=new Float32Array(T),D=new Float32Array(T),B=new Float32Array(T),W=new Float32Array(T);
+    const win=new Float32Array(NS).fill(1);for(let i=0;i<OV;i++){win[i]=win[NS-1-i]=(i+1)/(OV+1)}
+    const n=Math.max(1,Math.ceil((T-OV)/ST)),buf=new Float32Array(2*NS),inN=sess.inputNames[0],outN=sess.outputNames[0];
+    for(let c=0;c<n;c++){if(stop===d.id)return null;const s0=c*ST,e0=Math.min(T,s0+NS),len=e0-s0;
+      buf.fill(0);buf.set(L.subarray(s0,e0),0);buf.set(R.subarray(s0,e0),NS);const t0=performance.now();
+      const out=await sess.run({[inN]:new ort.Tensor('float32',buf,[1,2,NS])}),y=out[outN],st=y.data;   // (1,4,2,NS): drums, bass, other, vocals
+      if(st.length<8*NS)throw new Error('output model tidak dikenal');
+      if(c===0){let bad=0;for(let i=0;i<st.length;i+=997)if(!(st[i]===st[i])||Math.abs(st[i])>50)bad++;if(bad)throw new Error('hasil GPU tidak valid')}
+      for(let i=0;i<len;i++){const w=win[i],j=s0+i;V[j]+=w*.5*(st[6*NS+i]+st[7*NS+i]);D[j]+=w*.5*(st[i]+st[NS+i]);B[j]+=w*.5*(st[2*NS+i]+st[3*NS+i]);W[j]+=w}
+      if(y.dispose)y.dispose();say({id:d.id,ph:'run',p:(c+1)/n,ms:performance.now()-t0});await new Promise(r=>setTimeout(r,0))}
+    for(let i=0;i<T;i++){const w=W[i]>1e-6?1/W[i]:0;V[i]*=w;D[i]*=w;B[i]*=w}
+    return masks(L,R,V,D,B,SR)}
+  /* Wiener ratio of each stem's power per STFT bin, pooled into 256 bands weighted by the mix energy */
+  function masks(L,R,V,D,B,sr){const N=2048,H=512,K=N/2+1,len=L.length,F=Math.max(1,Math.floor((len-N)/H)+1),nb=self.AINB||256,ed=new Float32Array(nb+1);
+    for(let b=1;b<=nb;b++)ed[b]=Math.max(30*Math.pow((sr/2)/30,b/nb),b*sr/N);
+    const bOf=new Uint16Array(K);for(let k=0;k<K;k++){const f=k*sr/N;let b=0;while(b<nb-1&&f>=ed[b+1])b++;bOf[k]=b}
+    let lg=0;while((1<<lg)<N)lg++;const rv=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);rv[i]=r}
+    const C=new Float32Array(N/2),S=new Float32Array(N/2);for(let i=0;i<N/2;i++){C[i]=Math.cos(2*Math.PI*i/N);S[i]=Math.sin(2*Math.PI*i/N)}
+    const fft=(re,im)=>{for(let i=0;i<N;i++){const j=rv[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+      for(let sz=2;sz<=N;sz<<=1){const h=sz>>1,st=N/sz;for(let i=0;i<N;i+=sz)for(let j=0,k=0;j<h;j++,k+=st){const a=i+j,b=a+h,c=C[k],s=-S[k],tr=re[b]*c-im[b]*s,ti=re[b]*s+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}};
+    const w=new Float32Array(N);for(let i=0;i<N;i++)w[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+    const r1=new Float32Array(N),i1=new Float32Array(N),r2=new Float32Array(N),i2=new Float32Array(N),out=new Uint8Array(F*nb*3),acc=new Float64Array(nb*4);
+    for(let t=0;t<F;t++){const o=t*H;
+      for(let i=0;i<N;i++){const q=o+i<len?o+i:-1,ww=w[i];r1[i]=q<0?0:V[q]*ww;i1[i]=q<0?0:D[q]*ww;r2[i]=q<0?0:B[q]*ww;i2[i]=q<0?0:(L[q]+R[q])*.5*ww}
+      fft(r1,i1);fft(r2,i2);acc.fill(0);
+      for(let k=0;k<K;k++){const j=(N-k)%N;
+        const vr=(r1[k]+r1[j])*.5,vi=(i1[k]-i1[j])*.5,dr=(i1[k]+i1[j])*.5,di=(r1[j]-r1[k])*.5;
+        const br=(r2[k]+r2[j])*.5,bi=(i2[k]-i2[j])*.5,mr=(i2[k]+i2[j])*.5,mi=(r2[j]-r2[k])*.5;
+        const or=mr-vr-dr-br,oi=mi-vi-di-bi;
+        const pv=vr*vr+vi*vi,pd=dr*dr+di*di,pb=br*br+bi*bi,po=or*or+oi*oi,ps=pv+pd+pb+po+1e-12,e=mr*mr+mi*mi+1e-12,b4=bOf[k]*4;
+        acc[b4]+=e*pv/ps;acc[b4+1]+=e*pd/ps;acc[b4+2]+=e*pb/ps;acc[b4+3]+=e}
+      for(let b=0;b<nb;b++){const e=acc[b*4+3],o3=(t*nb+b)*3;out[o3]=Math.round(255*acc[b*4]/e);out[o3+1]=Math.round(255*acc[b*4+1]/e);out[o3+2]=Math.round(255*acc[b*4+2]/e)}}
+    return{v:'ai1',m:out,F,nb,fps:sr/H,t0:N/2/sr,ed}}
+}
+/* a real adapter, not only navigator.gpu (headless and blocklisted GPUs expose the API without an adapter) */
+async function aiGpu(){if(AIJ.gpu!=null)return AIJ.gpu;try{const a=navigator.gpu&&await Promise.race([navigator.gpu.requestAdapter(),new Promise(r=>setTimeout(()=>r(null),4000))]);AIJ.gpu=!!a}catch(e){AIJ.gpu=false}return AIJ.gpu}
+const AIJ={gpu:null,w:null,id:0,jobs:new Map(),q:Promise.resolve(),cache:new Map(),ep:''};
+function aiWorker(){if(AIJ.w!==null)return AIJ.w;
+  try{const u=URL.createObjectURL(new Blob(['('+aiWorkerMain.toString()+')()'],{type:'text/javascript'}));AIJ.w=new Worker(u,{type:'module'});
+    AIJ.w.onmessage=e=>{const m=e.data,j=AIJ.jobs.get(m.id);if(!j)return;if(m.ph==='ep')AIJ.ep=m.ep;
+      if(m.r||m.err){AIJ.jobs.delete(m.id);m.r?j.res(m.r):j.rej(new Error(m.err))}else if(j.prog)j.prog(m)};
+    AIJ.w.onerror=e=>{const js=[...AIJ.jobs.values()];AIJ.jobs.clear();AIJ.w=false;js.forEach(j=>j.rej(new Error('worker AI berhenti')))}}catch(e){AIJ.w=false}
+  return AIJ.w}
+function aiRun(l,r,prog,gpu,reset){const w=aiWorker();if(!w)return Promise.reject(new Error('worker tidak tersedia'));const id=++AIJ.id;
+  return new Promise((res,rej)=>{AIJ.jobs.set(id,{res,rej,prog});
+    const u0=window.MIXDECK_AI||cfg.aiUrl||AI_URL,url=[].concat(u0).map(x=>new URL(x,location.href).href);
+    w.postMessage({t:'run',id,l,r,gpu,reset,url,ort:window.MIXDECK_ORT||AI_ORT},[l.buffer,r.buffer])})}
+/* one song at a time; result cached in IndexedDB so each song is separated only once */
+function getStemsAI(tr,buf,prog){const k='stemai1|'+tkey(tr);if(AIJ.cache.has(k))return AIJ.cache.get(k);
+  const P=(async()=>{const c=await IDB.get(k);if(c&&c.m)return c;
+    if(buf.duration>15*60)throw new Error('lagu lebih dari 15 menit');
+    const job=AIJ.q.then(async()=>{const SR=44100,oc=new OfflineAudioContext(2,Math.ceil(buf.duration*SR),SR),s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start();
+      const rb=await oc.startRendering(),mk=()=>[rb.getChannelData(0).slice(),(rb.numberOfChannels>1?rb.getChannelData(1):rb.getChannelData(0)).slice()];
+      let[l,r]=mk(),res;
+      const gpu=await aiGpu();
+      try{res=await aiRun(l,r,prog,gpu,false)}
+      catch(e){if(!gpu||/15 menit|diunduh|dibatalkan/.test(e.message))throw e;[l,r]=mk();prog&&prog({ph:'cpu'});res=await aiRun(l,r,prog,false,true)}
+      return res});
+    AIJ.q=job.catch(()=>{});const r=await job;IDB.set(k,r);return r})();
+  AIJ.cache.set(k,P);P.catch(()=>AIJ.cache.delete(k));return P}
+async function aiPeek(tr){const k='stemai1|'+tkey(tr);if(AIJ.cache.has(k)){const v=await Promise.race([AIJ.cache.get(k).catch(()=>null),Promise.resolve(null)]);return v}
+  const c=await IDB.get(k);return c&&c.m?c:null}
+const stmMsg=r=>({m:r.m,F:r.F,nb:r.nb,fps:r.fps,t0:r.t0,ed:r.ed});
+
 function anaWorker(){if(AW!==null)return AW;
   try{const u=URL.createObjectURL(new Blob([beatTrack.toString()+'\n'+anaCore.toString()+'\nonmessage=e=>{const d=e.data,r=anaCore(d.l,d.m,d.h,d.x,d.sr);postMessage({id:d.id,r},r.bands.map(b=>b.buffer))}'],{type:'application/javascript'}));
     AW=new Worker(u);AW.onmessage=e=>{const j=awJobs.get(e.data.id);if(j){awJobs.delete(e.data.id);j.res(e.data.r)}};
@@ -1397,7 +1493,7 @@ VCore.prototype.stInit=function(){const N=this.sr>60000?4096:2048,H=N/4;this.sN=
   let lg=0;while((1<<lg)<N)lg++;this.sRev=new Uint32Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<lg;b++)r|=((i>>b)&1)<<(lg-1-b);this.sRev[i]=r}
   this.sCos=new Float32Array(N/2);this.sSin=new Float32Array(N/2);for(let i=0;i<N/2;i++){this.sCos[i]=Math.cos(2*Math.PI*i/N);this.sSin[i]=Math.sin(2*Math.PI*i/N)}
   this.sGb=new Float32Array(256);if(this.sm)this.stBands()};
-VCore.prototype.stBands=function(){const sm=this.sm,N=this.sN,K=N/2+1,nb=sm.nb,ed=sm.ed;this.sBi=new Uint8Array(K);this.sBf=new Float32Array(K);
+VCore.prototype.stBands=function(){const sm=this.sm,N=this.sN,K=N/2+1,nb=sm.nb,ed=sm.ed;this.sBi=new Uint16Array(K);if(this.sGb.length<nb)this.sGb=new Float32Array(nb);this.sBf=new Float32Array(K);
   for(let k=0;k<K;k++){const f=k*this.sr/N;let b=0;while(b<nb-1&&f>=ed[b+1])b++;const lo=ed[b],hi=b<nb-1?ed[b+1]:ed[nb];let fr=(f-lo)/(hi-lo+1e-9)-.5;
     if(fr<0&&b>0){this.sBi[k]=b-1;this.sBf[k]=1+fr}else if(fr>=0&&b<nb-1){this.sBi[k]=b;this.sBf[k]=fr}else{this.sBi[k]=b;this.sBf[k]=0}}};
 VCore.prototype.fft=function(re,im,inv){const N=re.length,rv=this.sRev,C=this.sCos,S=this.sSin;
@@ -1753,7 +1849,7 @@ async load(tr){
   if(!anaReady(tr))return wantLoad(tr,decks.indexOf(this));
   if(this.playing)return toast('Deck '+this.N+' sedang diputar. Pause dulu sebelum memuat lagu baru.');
   ensure();const tok=++this.tok;closeLayers();this.engStop(false);this.stopBL(true);
-  this.stem=[1,1,1,1];this.stemSt=null;this.ep({t:'stl',lv:this.stem});this.stemUI();
+  this.stem=[1,1,1,1];this.stemSt=null;this.aiM=null;this.stemAI=null;this.ep({t:'stl',lv:this.stem});this.stemUI();
   this.$.tt.textContent=tr.name;this.$.ta.textContent='Memuat…';
   try{
     if(tr.demo&&!tr.url){this.$.ta.textContent='Menyiapkan lagu demo…';tr.buf=await makeDemo(tr.demo);tr.url=URL.createObjectURL(wav24(tr.buf))}
@@ -1785,7 +1881,7 @@ async loadBg(tr,tok){
       if(ana){const sv=this._sv;this.peaks=ana;this.key=ana.key;
         if(!this.gm){this.bpm=bpmR(ana.bpm);this.grid=ana.grid}
         if(!(sv&&sv.cue!=null)&&!this.playing&&this.pos()<.05){this.cue=this.autoCueT(ana);this.seek(this.cue)}}}
-    this.$.ta.textContent=info();this.uiKey();
+    this.$.ta.textContent=info();this.uiKey();if(aiOn())setTimeout(()=>{if(tok===this.tok)this.aiUp()},1500);
     this.uiPitch();this.drawOverview();this.drawMarks();renderLib();
     if(!this.bpm)toast('BPM deck '+this.N+' tidak terdeteksi. Pakai TAP untuk mengaturnya.');
   }catch(e){console.log(e);if(tok===this.tok&&!this.playing){this.$.ta.textContent='Gagal membuka file ini. Coba format lain (MP3/WAV/FLAC/M4A).'}}
@@ -1809,9 +1905,22 @@ renderPads(){this.padEls.forEach((b,i)=>{let txt='',set=false,pc='#555';
     b.textContent=txt;b.classList.toggle('set',set);b.style.setProperty('--pc',pc);b.classList.toggle('del',this.shift&&(this.pm==='cue'&&this.hot[i]!=null||this.pm==='smp'))})}
 setStem(st){this.stem=st;this.renderPads();this.stemUI();if(st.every(x=>x>0)){this.ep({t:'stl',lv:st});return}
   if(this.stemSt==='ready'){this.ep({t:'stl',lv:st});return}
-  if(!this.dec())return;if(this.stemSt==='busy')return;const tr=this.track,tok=this.tok;this.stemSt='busy';this.renderPads();toast('Deck '+this.N+': menyiapkan STEM (sekali per lagu)…');
-  getStems(tr,this.buf).then(r=>{if(tok!==this.tok)return;if(!r){this.stemSt=null;this.renderPads();return toast('STEM gagal disiapkan')}
-    this.ep({t:'stm',s:{m:r.m,F:r.F,nb:r.nb,fps:r.fps,t0:r.t0,ed:r.ed}});this.stemSt='ready';this.ep({t:'stl',lv:this.stem});this.renderPads();this.stemUI();toast('Deck '+this.N+': STEM siap')})}
+  if(!this.dec())return;if(this.stemSt==='busy')return;const tr=this.track,tok=this.tok;
+  if(this.aiM){this.ep({t:'stm',s:stmMsg(this.aiM)});this.stemSt='ready';this.ep({t:'stl',lv:this.stem});this.renderPads();this.stemUI();return}
+  this.stemSt='busy';this.renderPads();toast('Deck '+this.N+': menyiapkan STEM (sekali per lagu)…');
+  (aiOn()?aiPeek(tr).then(a=>a||getStems(tr,this.buf)):getStems(tr,this.buf)).then(r=>{if(tok!==this.tok)return;if(!r){this.stemSt=null;this.renderPads();return toast('STEM gagal disiapkan')}
+    if(r.v==='ai1'){this.aiM=r;this.stemAI='ready'}
+    this.ep({t:'stm',s:stmMsg(r)});this.stemSt='ready';this.ep({t:'stl',lv:this.stem});this.renderPads();this.stemUI();toast('Deck '+this.N+': STEM'+(r.v==='ai1'?' AI':'')+' siap');if(r.v!=='ai1')this.aiUp()})}
+/* STEM AI in the background: DSP stems stay in use until the AI masks are ready, then the deck switches over */
+aiUp(){if(!aiOn()||this.stemAI||!this.buf||!this.track)return;const tr=this.track,tok=this.tok,N=this.N;this.stemAI='busy';let ld=-1,lr=-1;
+  getStemsAI(tr,this.buf,m=>{if(tok!==this.tok)return;let s=null;
+    if(m.ph==='dl'){const p=Math.floor(m.p*5);if(p!==ld){ld=p;s='STEM AI: mengunduh model '+Math.round(m.p*100)+'% (sekali saja)'}}
+    else if(m.ph==='init')s='STEM AI: menyiapkan model…';else if(m.ph==='cpu')s='STEM AI: WebGPU gagal, memakai CPU (lebih lambat)';
+    else if(m.ph==='run'){const p=Math.floor(m.p*4);if(p!==lr){lr=p;s='Deck '+N+': STEM AI '+Math.round(m.p*100)+'%'}}
+    if(s)toast(s)})
+  .then(r=>{if(tok!==this.tok)return;this.aiM=r;this.stemAI='ready';const on=this.stemSt==='ready';
+    if(on){this.ep({t:'stm',s:stmMsg(r)});this.ep({t:'stl',lv:this.stem})}toast('Deck '+N+': STEM AI siap'+(on?' dan aktif':''));this.renderPads()})
+  .catch(e=>{if(tok!==this.tok)return;this.stemAI='fail';toast('STEM AI gagal: '+e.message+'. Tetap memakai STEM DSP.')})}
 stemUI(){const el=this.root.querySelector('.pm [data-m=stem]');if(el)el.classList.toggle('stx',(this.stem||[]).some(x=>!(x>0)))}
 padDown(i){ensure();const b=this.padEls[i];b.classList.add('hit');
   if(this.pm==='smp'){if(this.shift){smpTarget=i;$('#fsmp').click();return}playSample(i);return}
@@ -2152,7 +2261,7 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17c';const ERRLOG=[];
+const APPV='2026-12-17d';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
@@ -2387,6 +2496,9 @@ $('#cBoothL').addEventListener('input',()=>{cfg.boothLvl=+$('#cBoothL').value;cf
 $('#cBooth').addEventListener('change',()=>{cfg.booth=$('#cBooth').value;cfgSave();boothApply()});$('#cBooth').addEventListener('focus',listOutputs);
 $('#cSpr').addEventListener('change',()=>{cfg.spr=+$('#cSpr').value;cfgSave()});
 $('#cPerf').value=cfg.perf||'auto';$('#cPerf').addEventListener('change',()=>{cfg.perf=$('#cPerf').value;cfgSave();qsInit();toast('Kualitas proses: '+$('#cPerf').selectedOptions[0].textContent)});qsInit();
+$('#cStemAI').value=aiCan()&&cfg.stemAI==='on'?'on':'off';$('#cStemAI').addEventListener('change',()=>{const v=$('#cStemAI').value;
+  if(v==='on'&&!aiCan()){$('#cStemAI').value='off';return toast('STEM AI butuh Chrome atau Edge di laptop/PC dengan WebGPU')}
+  cfg.stemAI=v;cfgSave();if(v==='on'){toast('STEM AI nyala. Model ±173 MB diunduh sekali saat pertama dipakai.');decks.forEach(d=>d.ld&&d.aiUp())}});
 $('#cBpr').value=cfg.bpr||'auto';$('#cBpr').addEventListener('change',()=>{cfg.bpr=$('#cBpr').value;cfgSave();
   decks.forEach(d=>{const a=d.track&&d.track.ana;if(a&&!d.gm&&a.bpm){d.bpm=bpmR(a.bpm);d.uiPitch();d.uiGrid();d.drawMarks()}});renderLib();toast('Rentang BPM: '+$('#cBpr').selectedOptions[0].textContent)});
 $('#cRel').value=cfg.rel;$('#cRel').addEventListener('change',()=>{cfg.rel=$('#cRel').value;LS.set('cfg',cfg)});$('#cSr').value=cfg.sr;$('#cLat').value=cfg.lat;$('#cLim').checked=cfg.lim;$('#cRec').value=cfg.rec;
