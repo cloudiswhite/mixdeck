@@ -717,7 +717,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
   <div class="sh"><h2>Kualitas audio</h2><button class="tb x">Tutup</button></div>
   <div class="stat" id="stat">Audio belum aktif. Ketuk di mana saja untuk mengaktifkan.</div>
   <h3>Mesin audio</h3>
-  <label>Sample rate<select id="cSr"><option value="auto">Otomatis (sesuai perangkat)</option><option value="44100">44,1 kHz</option><option value="48000">48 kHz</option><option value="88200">88,2 kHz</option><option value="96000">96 kHz (high-res)</option></select></label>
+  <label>Sample rate<select id="cSr"><option value="auto">Otomatis (sesuai perangkat, maks 48 kHz)</option><option value="44100">44,1 kHz</option><option value="48000">48 kHz</option><option value="88200">88,2 kHz (berat)</option><option value="96000">96 kHz (berat: hanya untuk PC kencang)</option></select></label>
   <label>Kualitas proses<select id="cPerf"><option value="auto">Otomatis (menyesuaikan perangkat)</option><option value="high">Tinggi</option><option value="eco">Hemat (HP lama)</option></select></label>
   <label>Latensi / buffer<select id="cLat"><option value="interactive">Rendah (responsif)</option><option value="balanced">Seimbang</option><option value="playback">Aman (anti putus di HP lambat)</option></select></label>
   <label>Limiter master -1 dBFS (jika dimatikan tetap ada pengaman anti-pecah di -0.3 dBFS)<input type="checkbox" id="cLim"></label>
@@ -1260,6 +1260,9 @@ function ensure(){
   if(ctx){if(ctx.state!=='running')ctx.resume().catch(()=>{});keepAlive();return ctx}
   const AC=window.AudioContext||window.webkitAudioContext,o={latencyHint:cfg.lat};if(cfg.sr!=='auto')o.sampleRate=+cfg.sr;
   try{ctx=new AC(o)}catch(e){ctx=new AC({latencyHint:cfg.lat})}
+  /* 'auto' never runs above 48 kHz: many Windows drivers default to 96/192 kHz, which doubles every DSP cost (Master Tempo,
+     STEM, limiter) for nothing audible and made playback choppy on ordinary laptops. The system resamples the output. */
+  if(cfg.sr==='auto'&&ctx.sampleRate>48000){try{const c2=new AC({latencyHint:cfg.lat,sampleRate:48000});ctx.close().catch(()=>{});ctx=c2}catch(e){}}
   const g=()=>ctx.createGain();
   M.bus=g();M.fxDry=g();M.pre=g();M.vol=g();M.out=g();M.cue=g();M.smp=g();
   /* fallback until (or if no) AudioWorklet: DynamicsCompressor; replaced by the look-ahead worklet limiter in limUp() */
@@ -2526,12 +2529,12 @@ $$('.layer').forEach(l=>l.addEventListener('click',e=>{if(e.target===l||e.target
 $('#bLib').addEventListener('click',()=>{renderLib();openLayer('lib')});
 $('#bHelp').addEventListener('click',()=>openLayer('help'));
 /* ---------- bug report ---------- */
-const APPV='2026-12-17k';const ERRLOG=[];
+const APPV='2026-12-18a';const ERRLOG=[];
 window.addEventListener('error',e=>{ERRLOG.push((e.message||'error')+(e.filename?' @'+String(e.filename).split('/').pop()+':'+e.lineno:''));if(ERRLOG.length>15)ERRLOG.shift()});
 window.addEventListener('unhandledrejection',e=>{ERRLOG.push('promise: '+String(e.reason&&e.reason.message||e.reason));if(ERRLOG.length>15)ERRLOG.shift()});
 function bugInfo(){const b=document.body,d=decks.map(x=>'Deck '+x.N+': '+(x.track?(x.playing?'play':'stop')+', '+(x.bpm?x.bpmEff().toFixed(1)+' BPM':'BPM -')+', mesin '+(x.engMode||'-'):'kosong')).join('\n');
   return ['Mixdeck versi '+APPV,'URL: '+location.href.split('#')[0],'Browser: '+navigator.userAgent,'Layar: '+innerWidth+'x'+innerHeight+' @'+(window.devicePixelRatio||1)+'x'+(b.classList.contains('ph')?' (HP, tampilan '+(b.dataset.v||'-')+')':' (desktop)'),
-    'Audio: '+(ctx?ctx.sampleRate+' Hz, latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Kejadian audio: '+(AERR.length?AERR.slice(-8).join(' | '):'-'),'Lagu di library: '+tracks.length,'Kualitas: '+(cfg.perf||'auto')+', level '+QS.lvl+'/'+QS.max+(QS.why?' ('+QS.why+')':''),fpsInfo(),d,PERF?'Tes kelancaran:\n'+PERF:'','Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
+    'Audio: '+(ctx?ctx.sampleRate+' Hz (pilihan '+cfg.sr+'), latensi '+Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)+' ms, '+ctx.state:'belum aktif'),'Kejadian audio: '+(AERR.length?AERR.slice(-8).join(' | '):'-'),'Lagu di library: '+tracks.length,'Kualitas: '+(cfg.perf||'auto')+', level '+QS.lvl+'/'+QS.max+(QS.why?' ('+QS.why+')':''),fpsInfo(),d,PERF?'Tes kelancaran:\n'+PERF:'','Error terakhir:',ERRLOG.length?ERRLOG.slice(-8).join('\n'):'(tidak ada)'].join('\n')}
 function fpsInfo(){if(FST.length<30)return 'Frame: -';const s=[...FST].sort((a,b)=>a-b),m=s[s.length>>1],j=[...FJ].sort((a,b)=>a-b);
   return 'Frame: '+(1000/m).toFixed(0)+' fps, terlambat '+FST.filter(x=>x>m*1.6).length+'/'+FST.length+', terlama '+s[s.length-1].toFixed(0)+' ms, JS '+(j[j.length>>1]||0).toFixed(1)+'/'+(j[j.length-1]||0).toFixed(1)+' ms'}
 /* on-device smoothness test: switches parts of the per-frame work off one by one and counts late frames, so a report
