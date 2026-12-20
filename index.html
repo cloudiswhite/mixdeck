@@ -45,6 +45,7 @@ app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   <button class="tb" id="bSet">Audio</button>
   <button class="tb" id="bMidi">MIDI</button>
   <button class="tb" id="bRmt">HP Jog</button>
+  <button class="tb" id="bVj" title="Sync ke MixMotion (VJ)"><i></i>VJ</button>
   <button class="tb" id="bHelp" aria-label="Bantuan">?</button>
 </app-header></header>
 <div class="hint">Putar HP ke landscape untuk tampilan dua deck dan mixer berdampingan.</div>
@@ -638,6 +639,12 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
 .set label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--ln)}
 .set select{min-height:40px;border-radius:8px;border:1px solid var(--ln);background:var(--well);padding:0 8px;font-size:16px}
 .set input[type=checkbox]{width:24px;height:24px;accent-color:#2fd56e}
+#bVj i{width:8px;height:8px;border-radius:50%;background:#4a4d55;flex:none}
+#bVj.lk i{background:#2fd56e;box-shadow:0 0 6px #2fd56e}
+.vjc input{flex:1 1 180px;min-height:40px;border-radius:9px;border:1px solid var(--ln);background:var(--well);color:var(--ink);padding:0 10px;font-size:16px}
+.vjctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin-top:8px}
+.vjctl .tb{justify-content:center}.vjctl [data-a=strobe]{touch-action:none}
+.set input[type=range]#vjOff{flex:0 1 220px}
 .stat{background:var(--well);border-radius:8px;padding:8px 10px;font:600 15px 'Barlow Condensed';color:#9fd7ff}
 .recp audio{width:100%;margin:8px 0}
 #toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,30px);opacity:0;z-index:60;max-width:92vw;padding:10px 14px;border-radius:10px;background:#f2f3f6;color:#111;font-weight:600;transition:.2s;pointer-events:none;text-align:center}
@@ -701,6 +708,26 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
     <div class="sh"><input id="rLink" readonly aria-label="Link remote"><button class="tb" id="rCopy">Salin link</button></div>
     <p id="rHostSt" class="note">Menyiapkan…</p></div></div>
   <p class="note">Gerakan jog dikirim langsung dari HP ke laptop (WebRTC). Server PeerJS gratis hanya dipakai untuk mempertemukan kedua perangkat. Fitur ini butuh internet.</p>
+</div></div>
+
+<div class="layer" id="vjl"><div class="sheet set">
+  <div class="sh"><h2>Sync ke MixMotion (VJ)</h2><button class="tb x">Tutup</button></div>
+  <div class="stat" id="vjSt">Menunggu MixMotion…</div>
+  <p class="note" id="vjNow"></p>
+  <h3>Koneksi</h3>
+  <label>Sync aktif (kirim beat, BPM, crossfader dan judul lagu ke MixMotion)<input type="checkbox" id="vjOn"></label>
+  <p class="note">Di browser yang sama (satu laptop): buka MixMotion di tab lain dari domain yang sama, misalnya <b>…github.io/mixmotion</b>. Langsung tersambung tanpa kode.</p>
+  <p class="note">Beda perangkat (Mixdeck di HP, MixMotion di laptop): di MixMotion tekan LINK → SIAPKAN KODE, lalu scan QR-nya dengan HP atau ketik kodenya di sini.</p>
+  <div class="sh vjc"><input id="vjCode" placeholder="Kode MixMotion (10 huruf/angka)" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Kode MixMotion"><button class="tb" id="vjGo">Sambungkan</button><button class="tb" id="vjCut">Putuskan</button></div>
+  <h3>Yang dikirim</h3>
+  <label>Beat dan BPM dari deck yang paling terdengar<input type="checkbox" id="vjBeat"></label>
+  <label>Crossfader (aktifkan IKUT FADER di MixMotion)<input type="checkbox" id="vjXf"></label>
+  <label>Judul dan artis lagu<input type="checkbox" id="vjTrk"></label>
+  <label>Koreksi waktu beat <span id="vjOffV">0 ms</span><input type="range" id="vjOff" min="-150" max="300" step="5"></label>
+  <p class="note">Kalau kilatan visual terlambat dari musik, geser ke kanan (beat dikirim lebih awal). Lewat jaringan biasanya +30 sampai +80 ms.</p>
+  <h3>Kendali VJ</h3>
+  <div class="vjctl" id="vjCtl"><button class="tb" data-a="auto">AUTO</button><button class="tb" data-a="strobe">STROBO (tahan)</button><button class="tb" data-a="blackout" id="vjBo">BLACKOUT</button></div>
+  <div class="vjctl"><button class="tb" data-a="scene" data-i="0">SCENE 1</button><button class="tb" data-a="scene" data-i="1">SCENE 2</button><button class="tb" data-a="scene" data-i="2">SCENE 3</button><button class="tb" data-a="scene" data-i="3">SCENE 4</button><button class="tb" data-a="scene" data-i="4">SCENE 5</button><button class="tb" data-a="scene" data-i="5">SCENE 6</button><button class="tb" data-a="scene" data-i="6">SCENE 7</button><button class="tb" data-a="scene" data-i="7">SCENE 8</button></div>
 </div></div>
 
 <div id="rmt" hidden>
@@ -2714,6 +2741,68 @@ function hostMsg(c,m){if(!m||typeof m!=='object')return;const d=decks[m.d===1?1:
     case'mx':if(/^((hi|mid|lo|color|vol)[AB]|xfader)$/.test(m.id)&&MID[m.id]&&MID[m.id].cont){ensure();MID[m.id].cont(clamp(+m.x||0,0,1))}break}}
 $('#bRmt').addEventListener('click',()=>{openLayer('rmtl');hostStart()});
 $('#rCopy').addEventListener('click',()=>{const v=$('#rLink').value;if(!v)return;navigator.clipboard&&navigator.clipboard.writeText(v).then(()=>toast('Link disalin'),()=>toast('Salin manual dari kolom link'))});
+/* ---------- MixMotion sync (MixDeck Link: BroadcastChannel + postMessage on the same browser, PeerJS for another device) ---------- */
+const VJ=Object.assign({on:true,beat:true,xf:true,trk:true,off:0,code:''},LS.get('vj',{}));
+const VS={bc:null,peer:null,conn:null,want:false,retry:0,seen:0,from:'',st:null,deck:null,lastB:null,bpm:0,bpmT:0,xf:null,xfT:0,trk:'',ka:0,bo:false,iv:0,err:''};
+const vjSave=()=>LS.set('vj',{on:VJ.on,beat:VJ.beat,xf:VJ.xf,trk:VJ.trk,off:VJ.off,code:VJ.code});
+function vjSend(type,data){if(!VJ.on)return;const m=Object.assign({app:'mixdeck-dj',v:1,type,t:Date.now()},data||{});
+  try{VS.bc&&VS.bc.postMessage(m)}catch(e){}
+  try{if(window.parent!==window)window.parent.postMessage(m,'*')}catch(e){}try{window.opener&&window.opener.postMessage(m,'*')}catch(e){}
+  if(VS.conn&&VS.conn.open)try{VS.conn.send(m)}catch(e){}}
+function vjRecv(m,via){if(!m||typeof m!=='object'||m.app!=='mixmotion')return;const was=vjLinked();VS.seen=performance.now();VS.from=via;
+  if(m.type==='state'||m.type==='hello')VS.st={bpm:+m.bpm||0,xf:typeof m.crossfader==='number'?m.crossfader:null,clips:Array.isArray(m.clips)?m.clips.slice(0,2).map(String):null};
+  if(!was){vjUi();vjHello()}}
+const vjLinked=()=>VS.seen>0&&performance.now()-VS.seen<5000;
+/* the deck the crowd hears most: playing, channel fader and crossfader side (same rule as beat FX) */
+function vjMaster(){let best=null,bv=0;decks.forEach((d,i)=>{if(!d.bpm||!d.ld||!d.playing)return;const v=(d.mx.fader||0)*(i?X.gb??1:X.ga??1)+.001;if(v>bv){bv=v;best=d}});return best}
+function vjHello(){vjSend('hello',{});VS.bpm=0;VS.xf=null;VS.trk=''}
+function vjTick(){if(!VJ.on||!decks.length)return;const now=performance.now(),d=vjMaster();
+  if(d!==VS.deck){VS.deck=d;VS.lastB=null}
+  if(d&&VJ.beat){const bl=60/d.bpm,p=d.pos()+VJ.off/1000*d.curRate(),i=Math.floor((p-d.grid)/bl),bpm=+d.bpmEff().toFixed(2);
+    if(VS.lastB!=null&&i===VS.lastB+1&&!(d.jg&&d.jg.scratch)){vjSend('beat',{n:((i%4)+4)%4,bpm});VS.bpm=bpm;VS.bpmT=now;VS.ka=now}
+    else if(Math.abs(bpm-VS.bpm)>.05&&now-VS.bpmT>250){vjSend('bpm',{bpm});VS.bpm=bpm;VS.bpmT=now;VS.ka=now}
+    VS.lastB=i}
+  if(VJ.xf){const v=+((X.xf+1)/2).toFixed(3);if(v!==VS.xf&&now-VS.xfT>30){vjSend('crossfader',{value:v});VS.xf=v;VS.xfT=now;VS.ka=now}}
+  if(VJ.trk){const t=d&&d.track,k=t?(t.name||'')+'\u0001'+(t.artist||''):'';if(t&&k!==VS.trk){vjSend('track',{title:String(t.name||'').slice(0,80),artist:String(t.artist||'').slice(0,80)});VS.trk=k}}
+  if(now-VS.ka>2000){vjSend('ping',{});VS.ka=now}
+  if((fno&31)===0)vjUi()}
+/* another device: connect to the MixMotion peer whose code is shown in MixMotion → LINK */
+const vjCodeOf=s=>{s=String(s||'').trim().toLowerCase();const m=/mixmotion-([a-z0-9]{10})/.exec(s)||/#vj-([a-z0-9]{10})/.exec(s)||/^([a-z0-9]{10})$/.exec(s.replace(/[\s-]/g,''));return m?m[1]:''};
+async function vjConnect(){const code=VJ.code;if(!code)return;VS.want=true;VS.err='';if(VS.from==='peer')VS.seen=0;clearTimeout(VS.retry);vjUi('Menyambung ke MixMotion…');
+  try{await needPeer()}catch(e){vjUi('Komponen koneksi gagal dimuat. Cek internet.');return}
+  if(!VS.peer||VS.peer.destroyed){VS.peer=new Peer(peerOpts());VS.peer.on('disconnected',()=>{try{VS.peer.reconnect()}catch(e){}});
+    VS.peer.on('error',e=>{VS.err=e.type==='peer-unavailable'?'MixMotion dengan kode '+VJ.code+' tidak ditemukan. Di MixMotion tekan LINK → SIAPKAN KODE, lalu cek kodenya. Mencoba lagi…':'Koneksi gagal ('+e.type+'). Cek internet. Mencoba lagi…';vjUi();vjRetry()})}
+  const go=()=>{if(VS.conn){try{VS.conn.close()}catch(e){}}const c=VS.conn=VS.peer.connect('mixmotion-'+code,{metadata:{link:1,app:'mixdeck-dj'},serialization:'json'});
+    c.on('open',()=>{if(VS.conn!==c)return;VS.err='';vjHello();vjUi();toast('Tersambung ke MixMotion')});
+    c.on('data',m=>vjRecv(m,'peer'));c.on('close',()=>{if(VS.conn===c){VS.conn=null;vjUi();vjRetry()}});c.on('error',()=>{})};
+  if(VS.peer.open)go();else VS.peer.once('open',go)}
+function vjRetry(){clearTimeout(VS.retry);if(VS.want&&VJ.on&&VJ.code)VS.retry=setTimeout(()=>{if(!(VS.conn&&VS.conn.open))vjConnect()},4000)}
+function vjDisconnect(){VS.want=false;VS.err='';if(VS.from==='peer')VS.seen=0;clearTimeout(VS.retry);const c=VS.conn;VS.conn=null;try{c&&c.close()}catch(e){}vjUi()}
+function vjStart(){if(VS.iv)return;try{VS.bc=new BroadcastChannel('mixdeck');VS.bc.onmessage=e=>vjRecv(e.data,'tab')}catch(e){}
+  VS.iv=setInterval(vjTick,8);vjHello();if(VJ.code)vjConnect()}
+function vjStop(){clearInterval(VS.iv);VS.iv=0;try{VS.bc&&VS.bc.close()}catch(e){}VS.bc=null;vjDisconnect();VS.seen=0;vjUi()}
+addEventListener('message',e=>{if(VJ.on)vjRecv(e.data,'win')});
+function vjUi(msg){const lk=VJ.on&&vjLinked();$('#bVj').classList.toggle('lk',lk);if(!$('#vjl').classList.contains('on')&&!msg)return;
+  const st=VS.st,d=VS.deck,how=VS.from==='peer'?'perangkat lain (kode '+VJ.code+')':'browser ini';
+  $('#vjSt').textContent=msg||(!VJ.on?'Sync mati.':lk?'Tersambung ke MixMotion lewat '+how+'.'+(st&&st.bpm?' VJ '+(+st.bpm).toFixed(1)+' BPM'+(st.clips?' · '+st.clips.join(' / '):''):''):
+    VS.conn&&VS.conn.open?'Tersambung, menunggu MixMotion…':VS.want&&VS.err?VS.err:VS.want?'Menyambung ke MixMotion…':'Menunggu MixMotion. Buka MixMotion di tab lain browser ini, atau ketik kodenya di bawah.');
+  $('#vjNow').textContent=d?'Deck '+d.N+' · '+d.bpmEff().toFixed(1)+' BPM'+(d.track?' · '+d.track.name:''):'Belum ada deck yang diputar.';
+  $('#vjBo').classList.toggle('on',VS.bo)}
+/* panel */
+$('#bVj').addEventListener('click',()=>{openLayer('vjl');$('#vjCode').value=VJ.code;vjUi()});
+[['vjOn','on'],['vjBeat','beat'],['vjXf','xf'],['vjTrk','trk']].forEach(([id,k])=>{const el=$('#'+id);el.checked=!!VJ[k];el.addEventListener('change',()=>{VJ[k]=el.checked;vjSave();
+  if(k==='on'){VJ.on?vjStart():vjStop()}else vjHello();vjUi()})});
+const vjOffL=()=>{$('#vjOffV').textContent=(VJ.off>0?'+':'')+VJ.off+' ms'};$('#vjOff').value=VJ.off;vjOffL();
+$('#vjOff').addEventListener('input',()=>{VJ.off=+$('#vjOff').value;vjOffL();vjSave()});
+$('#vjGo').addEventListener('click',()=>{const c=vjCodeOf($('#vjCode').value);if(!c){toast('Kode MixMotion berisi 10 huruf/angka');return}VJ.code=c;$('#vjCode').value=c;vjSave();if(!VJ.on){VJ.on=true;$('#vjOn').checked=true;vjSave();vjStart()}else vjConnect()});
+$('#vjCut').addEventListener('click',()=>{VJ.code='';$('#vjCode').value='';vjSave();vjDisconnect();toast('Koneksi MixMotion di perangkat lain diputus')});
+$$('#vjl [data-a]').forEach(b=>{const a=b.dataset.a;
+  if(a==='strobe'){const on=e=>{e.preventDefault();b.classList.add('on');vjSend('vj',{action:'strobe',on:true})},off=()=>{if(!b.classList.contains('on'))return;b.classList.remove('on');vjSend('vj',{action:'strobe',on:false})};
+    b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('pointerleave',off);return}
+  b.addEventListener('click',()=>{if(a==='auto')vjSend('vj',{action:'auto'});else if(a==='blackout'){VS.bo=!VS.bo;vjSend('vj',{action:'blackout',on:VS.bo});vjUi()}
+    else if(a==='scene')vjSend('vj',{action:'scene',index:+b.dataset.i})})});
+if(!REMOTE){const hc=/^#vj-([A-Za-z0-9]{10})$/.exec(location.hash);if(hc){VJ.code=hc[1].toLowerCase();VJ.on=true;vjSave();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
+  if(VJ.on)vjStart()}
 /* remote (phone) side */
 if(REMOTE){document.body.classList.add('remote');$('#rmt').hidden=false;
   const R={peer:null,conn:null,st:null,at:0,touch:[false,false]};
