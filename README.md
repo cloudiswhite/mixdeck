@@ -37,6 +37,7 @@ Aplikasi DJ berbasis web dengan dua deck bergaya CDJ dan mixer bergaya DJM. Semu
 ### Controller dan perangkat
 - **Controller DJ MIDI plug-and-play**: sekitar 97 model dikenali otomatis (Pioneer DDJ, CDJ mode MIDI, Numark, Hercules, Denon, Reloop, Roland, dll). Untuk merek lain tersedia MIDI learn.
 - **HP sebagai remote jog**: pindai kode QR, lalu HP menjadi jog wheel dan mini mixer untuk laptop.
+- **Sync ke MixMotion (VJ)**: tombol VJ mengirim beat, BPM, crossfader dan judul lagu ke [MixMotion](https://github.com/cloudiswhite/mixmotion) lewat MixDeck Link, jadi visual ikut musik. Di satu laptop langsung tersambung (tab lain, domain sama); dari HP cukup scan QR di MixMotion → LINK. Ada juga tombol AUTO, strobo, blackout dan scene 1–8 untuk mengendalikan VJ dari Mixdeck.
 - Shortcut keyboard untuk kedua deck. Daftar lengkapnya ada di menu bantuan.
 - Tampilan khusus HP (landscape) dan tablet, plus kualitas grafis yang menyesuaikan otomatis dengan kemampuan perangkat.
 
