@@ -28,6 +28,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-v
 header{position:sticky;top:0;z-index:20;background:#121316;border-bottom:1px solid var(--ln);padding:6px 10px}
 app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .logo{font:700 22px/1 'Barlow Condensed';letter-spacing:.06em;margin-right:auto}
+.logo{display:inline-flex;align-items:center}.logo .lgi{border-radius:6px;margin-right:8px;flex:none}
 .logo b{color:var(--A)}.logo i{color:var(--B);font-style:normal}.logo small{font:600 13px 'Barlow Condensed';color:var(--dim);letter-spacing:.02em;margin-left:6px}
 .tb{min-height:40px;padding:0 12px;border-radius:9px;border:1px solid var(--ln);background:var(--p2);font:600 15px 'Barlow Condensed';display:inline-flex;align-items:center;gap:6px}
 .tb.on{background:var(--ink);color:#111;border-color:transparent}
@@ -36,7 +37,7 @@ app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 @media (orientation:portrait) and (max-width:640px){.hint{display:block}}
 </style>
 <header><app-header>
-  <div class="logo">MIX<b>D</b><i>ECK</i><small>PRO</small></div>
+  <div class="logo"><img class="lgi" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0d0f'/%3E%3Ccircle cx='32' cy='32' r='23' fill='%2316181b'/%3E%3Cpath d='M32 9a23 23 0 0 0 0 46' fill='none' stroke='%23ff7a45' stroke-width='6'/%3E%3Cpath d='M32 9a23 23 0 0 1 0 46' fill='none' stroke='%233fb6ff' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%2325282e'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23eceef2'/%3E%3Cpath d='M32 32L41 22' stroke='%23eceef2' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E" alt="" width="26" height="26">MIX<b>D</b><i>ECK</i><small>PRO</small></div>
   <div class="seg vsw" id="vsw" role="tablist" aria-label="Tampilan"><button data-v="deck" class="on">DECK</button><button data-v="pad">PAD</button><button data-v="mix">MIXER</button><button data-v="fx">FX</button></div>
   <button class="tb bug" id="bBug" aria-label="Lapor bug"><span>🐞</span><i> Lapor Bug</i></button>
   <button class="tb" id="bLib">Pustaka</button>
@@ -731,7 +732,7 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
 </div></div>
 
 <div id="rmt" hidden>
-  <div class="rh"><b class="logo">MIX<b>D</b><i>ECK</i></b><span class="rtag">HP JOG</span><span id="rSt">Menyambung…</span></div>
+  <div class="rh"><b class="logo"><img class="lgi" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0d0f'/%3E%3Ccircle cx='32' cy='32' r='23' fill='%2316181b'/%3E%3Cpath d='M32 9a23 23 0 0 0 0 46' fill='none' stroke='%23ff7a45' stroke-width='6'/%3E%3Cpath d='M32 9a23 23 0 0 1 0 46' fill='none' stroke='%233fb6ff' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%2325282e'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23eceef2'/%3E%3Cpath d='M32 32L41 22' stroke='%23eceef2' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E" alt="" width="22" height="22">MIX<b>D</b><i>ECK</i></b><span class="rtag">HP JOG</span><span id="rSt">Menyambung…</span></div>
   <div class="rbody">
     <section class="rdk" data-d="0"><div class="rinfo"><i class="rN">1</i><b class="rTt">—</b><span class="rBpm">—</span><span class="rTm">0:00</span></div><div class="rdb"><div class="rbt"><button class="rb cue" data-k="cue">CUE</button><button class="rb ply" data-k="play" aria-label="Play/Pause deck 1"></button><button class="sm sync" data-k="sync">SYNC</button><button class="sm" data-k="vinyl">VINYL</button></div><div class="jog rJog" aria-label="Jog wheel deck 1"><div class="jt"><div class="jd"><div class="ind rInd"></div><div><span>1</span><small class="rJm">CDJ</small></div></div></div></div><div class="rpt"><div class="fader v rPitch"><i></i></div><span class="rPv">0.00%</span></div></div></section>
     <section class="rmx"><div class="rsts"><div class="rst" data-c="A"><div class="rk"><div class="knob" data-r="hiA" data-l="HI"></div><div class="knob" data-r="midA" data-l="MID"></div><div class="knob" data-r="loA" data-l="LOW"></div><div class="knob" data-r="colorA" data-l="FILTER"></div></div><div class="fader v chf" data-r="volA"><i></i></div></div><div class="rst" data-c="B"><div class="rk"><div class="knob" data-r="hiB" data-l="HI"></div><div class="knob" data-r="midB" data-l="MID"></div><div class="knob" data-r="loB" data-l="LOW"></div><div class="knob" data-r="colorB" data-l="FILTER"></div></div><div class="fader v chf" data-r="volB"><i></i></div></div></div><div class="rxf"><span style="color:var(--A)">1</span><div class="fader h" data-r="xfader"><i></i></div><span style="color:var(--B)">2</span></div></section>
