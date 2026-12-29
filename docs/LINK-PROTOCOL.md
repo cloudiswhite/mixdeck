@@ -34,6 +34,29 @@ Setiap pesan berupa objek JSON dengan `app` (string yang diawali `mix`, misalnya
 
 Semua pesan juga membawa `v: 1` dan `t` (timestamp dalam ms).
 
+## MixGrid (pad controller)
+
+MixGrid mengendalikan Mixdeck lewat pesan yang sama bentuknya, dengan `app: "mixgrid"` dan `cid` (id acak per halaman).
+
+- Browser yang sama: `BroadcastChannel("mixdeck")`, langsung tersambung.
+- Beda perangkat: `peer.connect("mixdeck-" + kode, {metadata: {app: "mixgrid"}, serialization: "json"})`. Kode dan QR ada di Mixdeck → MixGrid. Host PeerJS-nya sama dengan HP Jog. QR berisi alamat MixGrid + `#deck-<kode>`.
+
+| type | Arah | Field |
+|---|---|---|
+| `hello`, `bye` | MixGrid → Mixdeck | – |
+| `act` | MixGrid → Mixdeck | `id`, `on` (true = tekan, false = lepas) |
+| `ping` | MixGrid → Mixdeck | `at`; tiap 1 detik. Setelah 7 detik tanpa pesan, semua pad yang ditahan dilepas |
+| `here` | Mixdeck → MixGrid | Mixdeck baru dibuka |
+| `pads` | Mixdeck → MixGrid | `lit` (daftar id yang menyala), `smp` (nama sampel), `decks` (`title`, `bpm`, `playing`); saat berubah dan tiap 2 detik |
+| `pong` | Mixdeck → MixGrid | `to`, `at` |
+
+`id` diakhiri huruf deck `A` atau `B`:
+
+- Pad 1-8 per mode: `hot`, `hotx` (hapus cue), `loop`, `jump`, `smp`, `key`, `stem`, `mem`. Contoh: `hot3A`, `stem1B`. Mode pad di layar Mixdeck tidak berubah.
+- Tombol: `play`, `cue`, `sync`, `pfl`, `masterTempo`, `quant`, `slip`, `reverse`, `brake`, `spin`, `loop`, `loopIn`, `loopOut`, `loopHalf`, `loopDouble`, `jumpBack`, `jumpFwd`, `bendUp`, `bendDown`, `tempoReset`, `searchFwd`, `searchBack`.
+- EQ kill selama ditahan: `killLo`, `killMid`, `killHi`.
+- Beat FX tanpa huruf deck: `bfxOn`, `bfxBeatUp`, `bfxBeatDown`, `bfx_echo` dan seterusnya.
+
 ## Contoh (dari aplikasi MixDeck DJ)
 
 ```js

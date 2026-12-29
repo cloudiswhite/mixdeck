@@ -45,6 +45,7 @@ app-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   <button class="tb" id="bSet">Audio</button>
   <button class="tb" id="bMidi">MIDI</button>
   <button class="tb" id="bRmt">HP Jog</button>
+  <button class="tb" id="bMg" title="Hubungkan MixGrid (pad controller)">MixGrid</button>
   <button class="tb" id="bVj" title="Sync ke MixMotion (VJ)"><i></i>VJ</button>
   <button class="tb" id="bHelp" aria-label="Bantuan">?</button>
 </app-header></header>
@@ -374,10 +375,11 @@ body.ph.pt:not([data-v=mix]) .strips,body.ph.pt:not([data-v=mix]) .mcen{display:
 body.ph.pt[data-v=fx] #mixer{display:none}
 .rq{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start}
 @media(max-width:600px){.rq{grid-template-columns:minmax(0,1fr)}}
-#rQr{width:200px;height:200px;background:#fff;border-radius:10px;padding:8px;display:grid;place-items:center;color:#111;font-size:13px;text-align:center}
-#rQr svg{width:100%;height:100%}
+#rQr,#mgQr{width:200px;height:200px;background:#fff;border-radius:10px;padding:8px;display:grid;place-items:center;color:#111;font-size:13px;text-align:center}
+#rQr svg,#mgQr svg{width:100%;height:100%}
 #rLink{flex:1 1 200px;min-height:40px;border-radius:9px;border:1px solid var(--ln);background:var(--well);color:var(--ink);padding:0 10px;font-size:14px}
-body.ph #bRmt{display:none}
+body.ph #bRmt,body.ph #bMg{display:none}
+#mgOpen{display:inline-grid;place-items:center;text-decoration:none}#mgCode{flex:1 1 120px;min-height:40px;border-radius:9px;border:1px solid var(--ln);background:var(--well);color:var(--ink);padding:0 10px;font-size:14px}
 body.remote header,body.remote main,body.remote .hint{display:none!important}
 body.remote{overflow:hidden}
 #rmt{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr);gap:5px;padding:6px calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left));background:var(--bg)}
@@ -708,6 +710,15 @@ kbd{font:600 13px 'Barlow Condensed';background:var(--p2);border:1px solid var(-
     <div class="sh"><input id="rLink" readonly aria-label="Link remote"><button class="tb" id="rCopy">Salin link</button></div>
     <p id="rHostSt" class="note">Menyiapkan…</p></div></div>
   <p class="note">Gerakan jog dikirim langsung dari HP ke laptop (WebRTC). Server PeerJS gratis hanya dipakai untuk mempertemukan kedua perangkat. Fitur ini butuh internet.</p>
+</div></div>
+
+<div class="layer" id="mgl"><div class="sheet">
+  <div class="sh"><h2>MixGrid sebagai pad controller</h2><button class="tb x">Tutup</button></div>
+  <div class="rq"><div id="mgQr" aria-label="QR code untuk MixGrid"></div><div>
+    <ol class="steps"><li>Klik sekali di Mixdeck supaya suaranya aktif, lalu muat lagu ke deck.</li><li>Di HP atau tablet: scan QR ini. MixGrid langsung tersambung.</li><li>Di laptop yang sama: tekan <b>Buka MixGrid</b>. Tidak perlu kode.</li></ol>
+    <div class="sh"><a class="tb" id="mgOpen" target="_blank" rel="noopener">Buka MixGrid</a><input id="mgCode" readonly aria-label="Kode untuk MixGrid"></div>
+    <p id="mgSt" class="note">Menyiapkan…</p></div></div>
+  <p class="note">Pad dikirim langsung antar perangkat (WebRTC), sama seperti HP Jog. Siapa pun yang punya kode ini bisa menekan pad di Mixdeck.</p>
 </div></div>
 
 <div class="layer" id="vjl"><div class="sheet set">
@@ -2723,8 +2734,8 @@ async function hostStart(){if(RH.peer&&!RH.peer.destroyed){hostUi();return}
   const pr=RH.peer=new Peer(id,peerOpts());
   pr.on('open',()=>{const url=location.href.split('#')[0]+'#remote-'+id;$('#rLink').value=url;
     try{const q=qrcode(0,'M');q.addData(url);q.make();$('#rQr').innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true})}catch(e){$('#rQr').textContent='QR gagal dibuat, pakai link.'}
-    hostUi()});
-  pr.on('connection',c=>{c.on('open',()=>{RH.conns.add(c);hostUi();c.send(hostState())});
+    hostUi();mgUi()});
+  pr.on('connection',c=>{if(c.metadata&&c.metadata.app==='mixgrid')return mgPeer(c);c.on('open',()=>{RH.conns.add(c);hostUi();c.send(hostState())});
     c.on('data',m=>hostMsg(c,m));const bye=()=>{RH.conns.delete(c);decks.forEach(d=>{if(d.jgBy===c){d.jgBy=null;d.jogUp()}});hostUi()};c.on('close',bye);c.on('error',bye)});
   pr.on('disconnected',()=>{try{pr.reconnect()}catch(e){}});
   pr.on('error',e=>{if(e.type==='unavailable-id'){LS.set('rmtId',null);pr.destroy();RH.peer=null;hostStart();return}
@@ -2741,6 +2752,47 @@ function hostMsg(c,m){if(!m||typeof m!=='object')return;const d=decks[m.d===1?1:
     case'mx':if(/^((hi|mid|lo|color|vol)[AB]|xfader)$/.test(m.id)&&MID[m.id]&&MID[m.id].cont){ensure();MID[m.id].cont(clamp(+m.x||0,0,1))}break}}
 $('#bRmt').addEventListener('click',()=>{openLayer('rmtl');hostStart()});
 $('#rCopy').addEventListener('click',()=>{const v=$('#rLink').value;if(!v)return;navigator.clipboard&&navigator.clipboard.writeText(v).then(()=>toast('Link disalin'),()=>toast('Salin manual dari kolom link'))});
+/* ---------- MixGrid pads (docs/LINK-PROTOCOL.md): BroadcastChannel on this browser, PeerJS (same host id as HP Jog) for another device ---------- */
+const MG={cl:new Map(),bc:null,last:'',iv:0};   // client id -> {send,seen,held}
+const mgPad=/^(hot|hotx|loop|jump|smp|key|stem|mem)([1-8])([AB])$/,mgKill=/^kill(Lo|Mid|Hi)([AB])$/,
+  mgBtn=/^((play|cue|sync|pfl|masterTempo|quant|slip|reverse|brake|spin|loop|loopIn|loopOut|loopHalf|loopDouble|jumpBack|jumpFwd|bendUp|bendDown|tempoReset|searchFwd|searchBack)[AB]|bfxOn|bfxBeatUp|bfxBeatDown|bfxX[0-9]{1,2}|bfx_[a-z]{1,8})$/;
+/* press a pad of any mode without changing the mode shown on screen (same idea as hotDown) */
+function mgPadDown(d,mode,i){const pm=d.pm,sh=d.shift;d.pm=mode==='hot'||mode==='hotx'?'cue':mode;d.shift=mode==='hotx';try{d.padDown(i)}finally{d.pm=pm;d.shift=sh;d.renderPads()}}
+function mgAct(id,on,held){let m;id=String(id);
+  if(on===held.has(id))return;                       // repeated press or stray release
+  if((m=mgPad.exec(id))){const d=decks[m[3]==='A'?0:1],i=+m[2]-1;if(on){held.set(id,null);mgPadDown(d,m[1],i)}else{held.delete(id);d.padUp(i)}}
+  else if((m=mgKill.exec(id))){const k=m[1].toLowerCase(),d=decks[m[2]==='A'?0:1],c=MID[k+m[2]];if(!c||!c.cont)return;
+    if(on){held.set(id,((+d.mx[k]||0)+1)/2);c.cont(0)}else{const v=held.get(id);held.delete(id);c.cont(v)}}
+  else if(mgBtn.test(id)){const b=MID[id];if(!b||!b.press)return;if(on){held.set(id,null);b.press()}else{held.delete(id);b.release&&b.release()}}
+  else return;
+  setTimeout(mgPush,0)}
+function mgState(){const lit=[];decks.forEach((d,i)=>{const L='AB'[i],on=(c,id)=>{if(c)lit.push(id+L)};
+    on(d.playing,'play');on(!!d.ld&&!d.playing&&Math.abs(d.pos()-d.cue)<.06,'cue');on(d.sync,'sync');on(d.mx.cue,'pfl');on(d.keylock,'masterTempo');on(d.quant,'quant');on(d.slipOn,'slip');on(d.rev,'reverse');on(d.loop.on,'loop');
+    d.hot.forEach((h,k)=>on(h!=null,'hot'+(k+1)));LOOPB.forEach((b,k)=>on(d.loop.on&&d.loop.auto===b,'loop'+(k+1)));
+    const st=d.stem||[1,1,1,1];st.forEach((v,k)=>on(d.ld&&v>0,'stem'+(k+1)));[-3,-2,-1,0,1,2,3].forEach((v,k)=>on(d.ld&&d.ks===v&&v,'key'+(k+1)))});
+  if(BS.on)lit.push('bfxOn','bfx_'+BS.fx);
+  return{lit,smp:SMP.map(s=>s.name),decks:decks.map(d=>({title:d.track?String(d.track.name||'').slice(0,80):'',bpm:d.bpm?+d.bpmEff().toFixed(1):0,playing:!!d.playing}))}}
+const mgMsg=(type,data)=>Object.assign({app:'mixdeck-dj',v:1,type,t:Date.now()},data);
+function mgPush(force){const now=performance.now();MG.cl.forEach((c,id)=>{if(now-c.seen>7000)mgBye(id)});if(!MG.cl.size)return;
+  const st=mgState(),k=JSON.stringify(st);if(force!==true&&k===MG.last&&now-(MG.at||0)<2000)return;MG.last=k;MG.at=now;const m=mgMsg('pads',st);
+  new Set([...MG.cl.values()].map(c=>c.send)).forEach(f=>{try{f(m)}catch(e){}})}
+/* a client that disappears must not leave a pad or a kill held down */
+function mgBye(id){const c=MG.cl.get(id);if(!c)return;MG.cl.delete(id);[...c.held.keys()].forEach(a=>mgAct(a,false,c.held));mgUi()}
+function mgRecv(m,cid,send){if(!m||typeof m!=='object'||m.app!=='mixgrid'||!cid)return;let c=MG.cl.get(cid);
+  if(m.type==='bye')return mgBye(cid);
+  if(!c){if(MG.cl.size>=8)return;MG.cl.set(cid,c={send,seen:0,held:new Map()});if(!MG.iv)MG.iv=setInterval(mgPush,50);mgUi()}
+  c.seen=performance.now();
+  if(m.type==='act'){ensure();mgAct(m.id,!!m.on,c.held)}
+  else if(m.type==='hello')mgPush(true);
+  else if(m.type==='ping')send(mgMsg('pong',{to:m.cid,at:m.at}))}
+function mgPeer(c){const id='peer:'+c.connectionId,send=m=>{if(c.open)c.send(m)};c.on('data',m=>mgRecv(m,id,send));const bye=()=>mgBye(id);c.on('close',bye);c.on('error',bye)}
+function mgUi(){const n=MG.cl.size;$('#bMg').classList.toggle('on',n>0);if(!$('#mgl').classList.contains('on'))return;
+  const id=RH.peer&&RH.peer.open?RH.peer.id:'',url=new URL('../mixgrid/',location.href.split(/[?#]/)[0]).href;$('#mgOpen').href=url;
+  $('#mgCode').value=id?id.replace(/^mixdeck-/,''):'';
+  $('#mgSt').textContent=n?n+' MixGrid tersambung. Siap dipakai.':id?'Menunggu MixGrid…':'Menyiapkan koneksi untuk HP dan tablet…';
+  if(id&&window.qrcode){const q=qrcode(0,'M');q.addData(url+'#deck-'+id.replace(/^mixdeck-/,''));q.make();$('#mgQr').innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true})}}
+$('#bMg').addEventListener('click',()=>{openLayer('mgl');mgUi();hostStart().then(()=>mgUi())});
+if(!REMOTE)try{MG.bc=new BroadcastChannel('mixdeck');const send=m=>MG.bc.postMessage(m);MG.bc.onmessage=e=>{const m=e.data;if(m&&m.app==='mixgrid')mgRecv(m,'tab:'+String(m.cid||''),send)};send(mgMsg('here',{}))}catch(e){}
 /* ---------- MixMotion sync (MixDeck Link: BroadcastChannel + postMessage on the same browser, PeerJS for another device) ---------- */
 const VJ=Object.assign({on:true,beat:true,xf:true,trk:true,off:0,code:''},LS.get('vj',{}));
 const VS={bc:null,peer:null,conn:null,want:false,retry:0,seen:0,from:'',st:null,deck:null,lastB:null,bpm:0,bpmT:0,xf:null,xfT:0,trk:'',ka:0,bo:false,iv:0,err:''};
