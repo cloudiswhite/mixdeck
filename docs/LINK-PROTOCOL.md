@@ -49,6 +49,7 @@ MixGrid mengendalikan Mixdeck lewat pesan yang sama bentuknya, dengan `app: "mix
 | `here` | Mixdeck → MixGrid | Mixdeck baru dibuka |
 | `pads` | Mixdeck → MixGrid | `lit` (daftar id yang menyala), `smp` (nama sampel), `decks` (`title`, `bpm`, `playing`); saat berubah dan tiap 2 detik |
 | `pong` | Mixdeck → MixGrid | `to`, `at` |
+| `clock` | Mixdeck → MixGrid | `bpm` (sudah termasuk pitch), `beat` (ketukan sejak beat grid, kelipatan 4 = awal bar) dari deck yang paling keras; tiap 200 ms selama ada deck yang diputar |
 
 `id` diakhiri huruf deck `A` atau `B`:
 

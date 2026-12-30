@@ -2774,8 +2774,12 @@ function mgState(){const lit=[];decks.forEach((d,i)=>{const L='AB'[i],on=(c,id)=
   return{lit,smp:SMP.map(s=>s.name),decks:decks.map(d=>({title:d.track?String(d.track.name||'').slice(0,80):'',bpm:d.bpm?+d.bpmEff().toFixed(1):0,playing:!!d.playing}))}}
 const mgMsg=(type,data)=>Object.assign({app:'mixdeck-dj',v:1,type,t:Date.now()},data);
 function mgPush(force){const now=performance.now();MG.cl.forEach((c,id)=>{if(now-c.seen>7000)mgBye(id)});if(!MG.cl.size)return;
-  const st=mgState(),k=JSON.stringify(st);if(force!==true&&k===MG.last&&now-(MG.at||0)<2000)return;MG.last=k;MG.at=now;const m=mgMsg('pads',st);
-  new Set([...MG.cl.values()].map(c=>c.send)).forEach(f=>{try{f(m)}catch(e){}})}
+  if(now-(MG.ck||0)>=200){const c=mgClock();if(c){MG.ck=now;mgAll(mgMsg('clock',c))}}
+  const st=mgState(),k=JSON.stringify(st);if(force!==true&&k===MG.last&&now-(MG.at||0)<2000)return;MG.last=k;MG.at=now;mgAll(mgMsg('pads',st))}
+function mgAll(m){new Set([...MG.cl.values()].map(c=>c.send)).forEach(f=>{try{f(m)}catch(e){}})}
+/* beat of the loudest playing deck, so MixGrid loops and patterns stay on the beat; nothing is sent while both decks are stopped */
+function mgClock(){let b=null,bv=-1;decks.forEach((d,i)=>{if(!d.playing||!d.bpm||d.rev)return;const v=d.mx.fader*(i?X.gb??1:X.ga??1);if(v>bv){bv=v;b=d}});
+  return b&&{bpm:+b.bpmEff().toFixed(3),beat:+((b.pos()-b.grid)*b.bpm/60).toFixed(4)}}
 /* a client that disappears must not leave a pad or a kill held down */
 function mgBye(id){const c=MG.cl.get(id);if(!c)return;MG.cl.delete(id);[...c.held.keys()].forEach(a=>mgAct(a,false,c.held));mgUi()}
 function mgRecv(m,cid,send){if(!m||typeof m!=='object'||m.app!=='mixgrid'||!cid)return;let c=MG.cl.get(cid);
